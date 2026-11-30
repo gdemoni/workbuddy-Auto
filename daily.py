@@ -231,14 +231,28 @@ def jwt_user(tok):
 def refresh_one(rt):
     """刷新单个RT，返回 (新AT, 新RT) 或 (None, 错误信息)"""
     s = requests.Session(); s.trust_env = False
-    r = s.post(REFRESH_URL, json={}, timeout=20, verify=False,
-               headers={"X-Refresh-Token": rt, "X-Auth-Refresh-Source": "plugin",
-                        "Content-Type": "application/json"})
-    d = r.json()
+    try:
+        r = s.post(REFRESH_URL, json={}, timeout=20, verify=False,
+                   headers={"X-Refresh-Token": rt, "X-Auth-Refresh-Source": "plugin",
+                            "Content-Type": "application/json"})
+    except Exception as e:
+        return None, "网络错误: %s" % str(e)[:100]
+    if r.status_code != 200:
+        return None, "HTTP %s: %s" % (r.status_code, r.text[:120])
+    try:
+        d = r.json()
+    except Exception:
+        return None, "非JSON响应 HTTP %s" % r.status_code
     inner = d.get("data") or {}
     if d.get("code") == 0 and inner.get("accessToken"):
         return inner["accessToken"], inner.get("refreshToken") or rt
     return None, str(d.get("msg", ""))[:120]
+
+
+def _rt_dead_hint(msg):
+    """判断错误信息是否指向 RT 已失效，给出可操作的提示"""
+    low = (msg or "").lower()
+    return any(k in low for k in ("invalid", "expire", "过期", "无效", "失效", "401"))
 
 
 def refresh_all(verbose=True):
@@ -305,7 +319,11 @@ def _rebuild_token_file(store):
 
 
 def auto_refresh():
-    """启动前自动续期：距上次刷新超10天(或AT快过期)的账号自动刷新"""
+    """启动前自动续期：距上次刷新超10天(或AT快过期)的账号自动刷新。
+
+    每刷新成功一个账号立即落盘 + 同步 token 文件（crash-safe），
+    保证即使后续任务崩溃，轮换出的新 RT 也已经持久化。
+    """
     # 环境变量里的新RT合并进 store（支持随时用变量补充账号）
     env_rt = os.environ.get("WORKBUDDY_REFRESH_TOKEN", "").strip()
     if env_rt:
@@ -355,7 +373,7 @@ def auto_refresh():
     if not due:
         return
     print("🔑 检查到 %d 个账号需要续期..." % len(due))
-    updated = {}
+    dead = []
     for user, ent in due.items():
         try:
             at, nrt = refresh_one(ent.get("refresh_token", ""))
@@ -364,14 +382,20 @@ def auto_refresh():
         if at:
             store[user] = {"refresh_token": nrt, "access_token": at,
                            "updated": time.strftime("%Y-%m-%d %H:%M")}
-            updated[user] = at
+            # 立即落盘：RT 是一次性轮换的，不马上保存的话进程崩溃就永久丢失
+            json.dump(store, open(REFRESH_STORE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            _rebuild_token_file(store)
             print("   🔄 %s token已自动续期(新有效期90天)" % user)
         else:
             print("   ⚠️ %s 续期失败: %s" % (user, nrt))
+            if _rt_dead_hint(nrt):
+                dead.append(user)
         time.sleep(1)
-    if updated:
-        json.dump(store, open(REFRESH_STORE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        _rebuild_token_file(store)
+    if dead:
+        print("")
+        print("❌ 以下账号的 refreshToken 已失效: %s" % ", ".join(dead))
+        print("   RT 是一次性的（每次刷新都会轮换），失效通常因为上次运行的新 RT 没有保存成功。")
+        print("   需重新从客户端提取 RT 并更新 wb_refresh_tokens.json / Secret。")
 
 
 def load_accounts():
@@ -1708,10 +1732,25 @@ def send_notify(title, content):
 
 
 def main():
-    if "--refresh" in sys.argv:
+    if "--refresh" in sys.argv or "--refresh-only-tokens" in sys.argv:
         print("╔═══════════════════════════════════╗")
         print("║ 🔐 WorkBuddy Token 续期工具       ║")
         print("╚═══════════════════════════════════╝")
+        if "--refresh-only-tokens" in sys.argv:
+            # CI 模式：走 auto_refresh（按需续期 + 每账号立即落盘），
+            # RT 失效时以明确错误退出，让 workflow 在提交 token 状态后可见地失败
+            auto_refresh()
+            if not os.path.exists(REFRESH_STORE):
+                sys.exit("❌ wb_refresh_tokens.json 不存在，无法自动登录")
+            try:
+                store = json.load(open(REFRESH_STORE, encoding="utf-8"))
+            except Exception:
+                store = {}
+            valid = [u for u, v in store.items() if v.get("access_token")]
+            if not valid:
+                sys.exit("❌ 所有账号 token 均不可用，请重新提取 refreshToken")
+            print("✅ 可用账号: %s" % ", ".join(valid))
+            return
         updated = refresh_all()
         if updated:
             print("✅ 共续期 %d 个账号: %s" % (len(updated), ", ".join(updated.keys())))
