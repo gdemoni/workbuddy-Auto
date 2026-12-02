@@ -77,6 +77,8 @@
    脚本不含任何账号、手机号、Token 或设备信息，所有凭据均由环境变量注入。
 """
 import sys, os, json, time, uuid, base64, glob, glob as _glob, shutil, subprocess, threading, queue
+import argparse
+from datetime import datetime, timedelta, timezone
 import requests
 
 try:
@@ -215,9 +217,6 @@ def _bootstrap_store():
     if store:
         json.dump(store, open(REFRESH_STORE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         print("📝 已自动生成 wb_refresh_tokens.json（%d 个账号）" % len(store))
-
-
-_bootstrap_store()
 
 
 def jwt_user(tok):
@@ -394,12 +393,22 @@ def load_accounts():
     sys.exit(1)
 
 
-ACCOUNTS = load_accounts()
-ONLY = int(sys.argv[sys.argv.index("--only") + 1]) - 1 if "--only" in sys.argv else None
-if ONLY is not None:
-    ACCOUNTS = [ACCOUNTS[ONLY]]
-QUERY_ONLY = "--query" in sys.argv
-NO_DESKTOP = "--no-desktop" in sys.argv
+QUERY_ONLY = False
+
+
+def beijing_now():
+    """活动时间固定使用北京时间，不依赖 Actions runner 的本地时区。"""
+    return datetime.fromtimestamp(time.time(), timezone(timedelta(hours=8)))
+
+
+def positive_account_number(value):
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("账号序号必须为正整数")
+    if number < 1:
+        raise argparse.ArgumentTypeError("账号序号必须为正整数")
+    return number
 
 # ---------- 基础 ----------
 def new_api(tok):
@@ -661,7 +670,7 @@ def t_chat_n(s, uid, nick, log, code, n, prompts):
 
 
 def t_black_cat(s, uid, nick, log):
-    hour = time.localtime().tm_hour
+    hour = beijing_now().hour
     st, cur, tgt = prog(s, "black_cat")
     if st in ("completed", "claimed"):
         return
@@ -1208,7 +1217,7 @@ def t_makeup(s, uid, nick, log):
         hm = s.get(BASE + "/v2/activity/growth/heatmap", timeout=20, verify=False).json()
         cells = hm.get("data", {}).get("cells", [])
         bal = s.get(BASE + "/v2/activity/growth/streak", timeout=20, verify=False).json().get("data", {}).get("makeup_cards", {}).get("balance", 0)
-        yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        yesterday = (beijing_now().date() - datetime.timedelta(days=1)).isoformat()
         missed = None
         for c in cells:
             d = str(c.get("date", ""))[:10]
@@ -1576,6 +1585,7 @@ def run_account(idx, acc, do_desktop):
     summary["credits"] = credits
     summary["usage"] = usage
     summary["streak"] = streak.get("days", "?")
+    summary.update({"level": prof.get("level", "?"), "energy": energy})
     summary["signed"] = "✅" if "已签到" in (credits + "") or True else "❌"
     log("💰 积分: %s%s" % (credits, " [付费]" if paid else ""))
     log("📊 用量: %s" % usage)
@@ -1587,7 +1597,7 @@ def run_account(idx, acc, do_desktop):
         signed = "?"
     log("🌱 成长: 等级%s 连签%s天 能量%s 累签%s天" % (prof.get("level", "?"), streak.get("days", "?"), energy, signed))
     if QUERY_ONLY:
-        return msgs, {"idx": idx, "note": acc.get("note", ""), "done": 0, "total": 0, "rest": [], "level": "?", "energy": "?"}
+        return msgs, summary
     # 桌面任务先做（新账号必须先有真实桌面会话，否则接受会被回滚、遥测不计数）
     need_rich = prog(s, "RichMeow_Chat")[0] not in ("completed", "claimed")
     need_skill = prog(s, "skill_1")[0] not in ("completed", "claimed")
@@ -1708,7 +1718,19 @@ def send_notify(title, content):
 
 
 def main():
-    if "--refresh" in sys.argv:
+    global QUERY_ONLY
+    parser = argparse.ArgumentParser(description="WorkBuddy 签到、查询与 Token 续期")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--refresh", action="store_true", help="仅刷新 Token")
+    mode.add_argument("--query", action="store_true", help="仅查询账号信息")
+    parser.add_argument("--no-desktop", action="store_true", help="跳过桌面任务")
+    parser.add_argument("--only", type=positive_account_number, help="仅处理第 N 个账号（从 1 开始，不用于 --refresh）")
+    args = parser.parse_args()
+    if args.refresh and args.only is not None:
+        parser.error("--only 不适用于 --refresh；--refresh 会刷新全部账号")
+    QUERY_ONLY = args.query
+    _bootstrap_store()
+    if args.refresh:
         print("╔═══════════════════════════════════╗")
         print("║ 🔐 WorkBuddy Token 续期工具       ║")
         print("╚═══════════════════════════════════╝")
@@ -1719,29 +1741,36 @@ def main():
             print("⚠️ 无账号续期（检查 wb_refresh_tokens.json 是否存在）")
         print("📄 WORKBUDDY_ACCESS_TOKEN.txt 已同步更新")
         return
+    accounts = load_accounts()
+    if args.only is not None:
+        if args.only > len(accounts):
+            parser.error("账号序号超出范围，当前共 %d 个账号" % len(accounts))
+        indexed_accounts = [(args.only, accounts[args.only - 1])]
+    else:
+        indexed_accounts = list(enumerate(accounts, 1))
     print("╔════════════════════════════════════════╗")
     print("║ 🌱 WorkBuddy 全能脚本                  ║")
     print("║ 🔐续期 💰积分 📊用量 🌱成长            ║")
     print("║ ✅任务 🎮玩法 🎁领奖 📢推送            ║")
     print("╚════════════════════════════════════════╝")
-    print("👥 账号数: %d" % len(ACCOUNTS))
-    do_desktop = not NO_DESKTOP
+    print("👥 账号数: %d" % len(indexed_accounts))
+    do_desktop = not args.no_desktop
     if do_desktop and sys.platform != "win32":
         print("⚠️ 非Windows环境(青龙/云服务器)，自动跳过桌面任务(RichMeow/技能需一次性在Windows桌面端完成)")
         do_desktop = False
     all_msgs = []
     summaries = []
     if QUERY_ONLY:
-        with ThreadPoolExecutor(max_workers=min(6, len(ACCOUNTS))) as ex:
-            futs = {ex.submit(run_account, i + 1, acc, False): i for i, acc in enumerate(ACCOUNTS)}
+        with ThreadPoolExecutor(max_workers=min(6, len(indexed_accounts))) as ex:
+            futs = {ex.submit(run_account, i, acc, False): i for i, acc in indexed_accounts}
             for f in as_completed(futs):
                 msgs_part, sm = f.result()
                 all_msgs.extend(msgs_part)
                 summaries.append(sm)
     else:
         # 云端任务并发，桌面任务串行
-        for i, acc in enumerate(ACCOUNTS):
-            msgs_part, sm = run_account(i + 1, acc, do_desktop)
+        for i, acc in indexed_accounts:
+            msgs_part, sm = run_account(i, acc, do_desktop)
             all_msgs.extend(msgs_part)
             summaries.append(sm)
             time.sleep(2)
