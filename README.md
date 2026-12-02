@@ -20,6 +20,27 @@
 
 GitHub Actions 默认在北京时间每天 **07:00、12:00 和 23:30** 自动运行。
 
+夜猫子活动窗口（23:00–08:00）和补签的“昨日”也按北京时间计算，与运行机器的时区无关。
+
+### 本地命令与离线测试
+
+```bash
+python daily.py --help        # 不需要账号配置，不刷新 Token
+python daily.py --refresh     # 只刷新全部账号一次，不执行签到任务
+python daily.py --query       # 查询并在通知中保留积分、用量、等级、连签和能量
+python daily.py --only 2 --no-desktop  # 执行第 2 个账号，日志保留原账号序号
+```
+
+`--only` 从 1 开始；无效或超出范围的序号会显示参数错误。它不适用于 `--refresh`，避免误以为只刷新单个账号。
+导入 `daily` 模块不会加载账号、刷新 Token 或创建凭据文件。
+
+开发验证（仅使用临时文件、模拟凭据和响应，不调用真实 WorkBuddy 接口）：
+
+```bash
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+```
+
 ## 🚀 五分钟部署
 
 ### 1. 用模板创建自己的仓库
