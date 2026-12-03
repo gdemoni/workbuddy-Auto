@@ -545,14 +545,12 @@ def queryUsage(s):
 # ---------- 各任务配方（全部经过实测） ----------
 def t_sign(s, uid, nick, log):
     r = s.post(BASE + "/v2/billing/meter/daily-checkin", json={}, timeout=20, verify=False)
-    try:
-        d = r.json()
-        if d.get("code") in (0, 200):
-            log("   ✅签到成功 +%s积分 连签%s天" % (d.get("data", {}).get("credit", "?"), d.get("data", {}).get("streak_days", "?")))
-        else:
-            log("   ✅签到: %s" % (d.get("msg", "")[:40] or "已签到"))
-    except Exception:
-        log("   签到请求失败")
+    r.raise_for_status()
+    d = r.json()
+    if d.get("code") in (0, 200):
+        log("   ✅签到成功 +%s积分 连签%s天" % (d.get("data", {}).get("credit", "?"), d.get("data", {}).get("streak_days", "?")))
+    else:
+        log("   ✅签到: %s" % (d.get("msg", "")[:40] or "已签到"))
 
 
 def t_accept_all(s, uid, nick, log):
@@ -1570,7 +1568,9 @@ def run_account(idx, acc, do_desktop):
     # 查询
     credits, paid = queryCredits(s)
     usage = queryUsage(s)
-    prof = s.get(BASE + "/v2/activity/growth/profile", timeout=25, verify=False).json().get("data", {})
+    profile_response = s.get(BASE + "/v2/activity/growth/profile", timeout=25, verify=False)
+    profile_response.raise_for_status()
+    prof = profile_response.json().get("data", {})
     energy = s.get(BASE + "/v2/activity/growth/energy", timeout=25, verify=False).json().get("data", {}).get("balance")
     streak = s.get(BASE + "/v2/activity/growth/streak", timeout=25, verify=False).json().get("data", {}).get("streak", {})
     summary["credits"] = credits
@@ -1645,6 +1645,19 @@ def run_account(idx, acc, do_desktop):
 
 
 
+def run_account_safely(idx, acc, do_desktop):
+    try:
+        return run_account(idx, acc, do_desktop)
+    except Exception as exc:
+        error = type(exc).__name__
+        response = getattr(exc, "response", None)
+        if response is not None:
+            error += " (HTTP %s)" % response.status_code
+        message = "账号%d 执行失败: %s" % (idx, error)
+        print(message, flush=True)
+        return [message], {"idx": idx, "note": acc.get("note", ""), "error": error}
+
+
 # ---------- 推送摘要（精简版，避免超长截断） ----------
 def build_summary(summaries):
     """每个账号详细信息 + 总计统计，内容丰富但结构清晰"""
@@ -1668,6 +1681,9 @@ def build_summary(summaries):
         rest = sm.get("rest") or []
 
         lines.append("┌─ 👤 账号%d  %s" % (idx, sm.get("note", "")[:16]))
+        if sm.get("error"):
+            lines.extend(["│ ❌ 执行失败: %s" % sm["error"], "└─────────────────────────", ""])
+            continue
         lines.append("│ 💰 %s" % (credits[:60] if credits else "无"))
         lines.append("│ 📊 %s" % (usage[:50] if usage else "无"))
         lines.append("│ 🌱 等级%s  连签%s天  能量%s" % (level, streak, energy))
@@ -1733,20 +1749,25 @@ def main():
     summaries = []
     if QUERY_ONLY:
         with ThreadPoolExecutor(max_workers=min(6, len(ACCOUNTS))) as ex:
-            futs = {ex.submit(run_account, i + 1, acc, False): i for i, acc in enumerate(ACCOUNTS)}
+            futs = {ex.submit(run_account_safely, i + 1, acc, False): i for i, acc in enumerate(ACCOUNTS)}
             for f in as_completed(futs):
                 msgs_part, sm = f.result()
                 all_msgs.extend(msgs_part)
                 summaries.append(sm)
     else:
-        # 云端任务并发，桌面任务串行
+        # 签到和任务按账号串行执行，两个账号之间至少间隔 2 秒。
         for i, acc in enumerate(ACCOUNTS):
-            msgs_part, sm = run_account(i + 1, acc, do_desktop)
+            if i:
+                time.sleep(2)
+            msgs_part, sm = run_account_safely(i + 1, acc, do_desktop)
             all_msgs.extend(msgs_part)
             summaries.append(sm)
-            time.sleep(2)
     # 推送摘要（完整日志见青龙日志/控制台）
     send_notify("🌱 WorkBuddy 签到报告", build_summary(summaries))
+    failed = [str(sm["idx"]) for sm in summaries if sm.get("error")]
+    if failed:
+        print("::error::WorkBuddy account(s) failed: %s; see job logs" % ", ".join(failed), flush=True)
+        sys.exit(1)
 
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
