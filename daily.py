@@ -426,11 +426,15 @@ def nickname_of(tok):
 
 def prog(s, code):
     try:
-        r = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False).json()
-        for t in r.get("data", {}).get("tasks", []):
-            if t.get("task_code") == code:
+        for t in fetch_growth_tasks(s):
+            if t["task_code"] == code:
+                status = t["accept_status"]
+                if status not in ("completed", "claimed"):
+                    available, _ = experience_task_available(t)
+                    if not available or status not in ("accepted", "pending", "in_progress", "ongoing", "not_accepted"):
+                        return None, None, None
                 pr = t.get("progress") or {}
-                return t.get("accept_status", ""), pr.get("current"), pr.get("target")
+                return status, pr.get("current"), pr.get("target")
     except Exception:
         pass
     return None, None, None
@@ -554,9 +558,9 @@ def t_sign(s, uid, nick, log):
 
 
 def t_accept_all(s, uid, nick, log):
-    r = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False).json()
-    todo = [t.get("task_code") for t in r.get("data", {}).get("tasks", [])
-            if isinstance(t, dict) and t.get("accept_status") == "not_accepted"]
+    tasks = fetch_growth_tasks(s)
+    todo = [item["task_code"] for item in growth_task_plan(tasks, False)
+            if item["action"] == "execute" and item["status"] == "not_accepted"]
     if todo:
         s.post(BASE + "/v2/activity/growth/tasks/accept", json={"task_codes": todo}, timeout=20, verify=False)
         log("   📋已接受任务: %s" % ",".join(todo))
@@ -570,7 +574,7 @@ def t_team_3(s, uid, nick, log):
         return
     for rd in range(3):
         st, cur, tgt = prog(s, "Expert_team_use_3")
-        if st in ("completed", "claimed") or (cur or 0) >= (tgt or 3):
+        if st is None or st in ("completed", "claimed") or (cur or 0) >= (tgt or 3):
             break
         team = teams[rd % len(teams)]
         prompt = "你好，请简单介绍一下你们团队能帮我做什么，回答OK即可"
@@ -599,13 +603,15 @@ def t_team_3(s, uid, nick, log):
     log("   召唤3次专家团: %s %s/%s" % (st, cur, tgt))
 
 
-def t_buddy_apps(s, uid, nick, log):
+def t_buddy_apps(s, uid, nick, log, codes=None):
     common1 = {"userId": uid, "userNickname": nick, "ideName": "web-Agents", "ideType": "web-Agents",
                "machineId": str(uuid.uuid4()), "mode": "CLOUD", "userAgent": UA, "os": "Win32",
                "timezone": "Asia/Shanghai"}
     for task in ("Buddy_App", "Buddy_App_QQ"):
+        if codes is not None and task not in codes:
+            continue
         st, cur, tgt = prog(s, task)
-        if st in ("completed", "claimed"):
+        if st is None or st in ("completed", "claimed"):
             continue
         now = int(time.time() * 1000)
         report(s, uid, nick, [
@@ -619,7 +625,7 @@ def t_buddy_apps(s, uid, nick, log):
 
 def t_theme(s, uid, nick, log):
     st, cur, tgt = prog(s, "Hp_Appearance")
-    if st in ("completed", "claimed"):
+    if st is None or st in ("completed", "claimed"):
         return
     r = s.post(BASE + "/portal/user-asset/appearance/set", json={"kind": "theme", "resource_key": THEME_KEY},
                timeout=20, verify=False)
@@ -634,7 +640,7 @@ def t_theme(s, uid, nick, log):
 
 def t_library(s, uid, nick, log):
     st, cur, tgt = prog(s, "Library_read")
-    if st in ("completed", "claimed"):
+    if st is None or st in ("completed", "claimed"):
         return
     report(s, uid, nick, [{"eventCode": "web_element_click", "pageURL": LIB_DOC_URL,
                            "elementId": "library_doc_intro_click", "elementName": "WorkBuddy资料库介绍",
@@ -647,7 +653,7 @@ def t_chat_n(s, uid, nick, log, code, n, prompts):
     """通用聊天任务: chat_5 / Model_chat_GLM5.2"""
     for i in range(n):
         st, cur, tgt = prog(s, code)
-        if st in ("completed", "claimed") or (cur or 0) >= (tgt or n):
+        if st is None or st in ("completed", "claimed") or (cur or 0) >= (tgt or n):
             break
         conv_id, txt = webchat(s, code, prompts[i % len(prompts)])
         if txt:
@@ -661,7 +667,7 @@ def t_chat_n(s, uid, nick, log, code, n, prompts):
 def t_black_cat(s, uid, nick, log):
     hour = time.localtime().tm_hour
     st, cur, tgt = prog(s, "black_cat")
-    if st in ("completed", "claimed"):
+    if st is None or st in ("completed", "claimed"):
         return
     if not (hour >= 23 or hour < 8):
         log("   夜猫子: 仅23:00-08:00计数，当前%d点，跳过" % hour)
@@ -674,7 +680,7 @@ def t_black_cat(s, uid, nick, log):
             report(s, uid, nick, evs)
         time.sleep(5)
         st, cur, tgt = prog(s, "black_cat")
-        if st in ("completed", "claimed"):
+        if st is None or st in ("completed", "claimed"):
             break
     log("   夜猫子: %s %s/%s" % (prog(s, "black_cat")[0], prog(s, "black_cat")[1], prog(s, "black_cat")[2]))
 
@@ -685,7 +691,7 @@ def t_expert_5(s, uid, nick, log):
     experts = get_normal_experts(20)
     for i in range(5):
         st, cur, tgt = prog(s, "expert_5")
-        if st in ("completed", "claimed") or (cur or 0) >= (tgt or 5):
+        if st is None or st in ("completed", "claimed") or (cur or 0) >= (tgt or 5):
             break
         e = experts[i % len(experts)] if experts else {"id": "expert-" + str(uuid.uuid4())[:8], "name": "Expert", "profession": ""}
         report(s, uid, nick, [
@@ -707,7 +713,7 @@ def t_template_5(s, uid, nick, log):
               {"id": "05-Report", "name": "报告撰写"}]
     for i, sc in enumerate(scenes):
         st, cur, tgt = prog(s, "template_5")
-        if st in ("completed", "claimed") or (cur or 0) >= (tgt or 5):
+        if st is None or st in ("completed", "claimed") or (cur or 0) >= (tgt or 5):
             break
         tid = sc["id"]
         report(s, uid, nick, [
@@ -724,24 +730,24 @@ def t_template_5(s, uid, nick, log):
     log("   使用5个模板: %s %s/%s" % (st, cur, tgt))
 
 
-def t_canvas_automation(s, uid, nick, log):
+def t_canvas_automation(s, uid, nick, log, codes=None):
     """设计创意模式 + 自动化任务 + 优秀灵感"""
-    st, cur, tgt = prog(s, "create_canvas")
-    if st not in ("completed", "claimed"):
+    st, cur, tgt = prog(s, "create_canvas") if codes is None or "create_canvas" in codes else (None, None, None)
+    if st is not None and st not in ("completed", "claimed"):
         report(s, uid, nick, [{"eventCode": "agent_task_created", "source": "CLOUD", "name": "", "mode": "craft",
                                "requestModelId": "default", "task_mode": "design"},
                               {"eventCode": "wbx_design_canvas_task_create"}])
         time.sleep(3)
-    st, cur, tgt = prog(s, "automation_1")
-    if st not in ("completed", "claimed"):
+    st, cur, tgt = prog(s, "automation_1") if codes is None or "automation_1" in codes else (None, None, None)
+    if st is not None and st not in ("completed", "claimed"):
         report(s, uid, nick, [{"eventCode": "agent_task_created", "source": "CLOUD", "name": "", "mode": "craft",
                                "requestModelId": "default", "task_mode": "automation",
                                "isAutomationBackground": True},
                               {"eventCode": "automated_task_create_suc", "action": "create"},
                               {"eventCode": "automated_task_execute", "action": "execute"}])
         time.sleep(3)
-    st, cur, tgt = prog(s, "playbook_prompt")
-    if st not in ("completed", "claimed"):
+    st, cur, tgt = prog(s, "playbook_prompt") if codes is None or "playbook_prompt" in codes else (None, None, None)
+    if st is not None and st not in ("completed", "claimed"):
         report(s, uid, nick, [{"eventCode": "playbook_prompt_send", "ext1": str(uuid.uuid4()),
                                "requestId": str(uuid.uuid4()), "id": "01-ProductDesign", "name": "产品设计",
                                "type": "other", "promptLength": 30, "isOfficial": 1, "source": "growth-center"}])
@@ -749,9 +755,11 @@ def t_canvas_automation(s, uid, nick, log):
     log("   设计/自动化/灵感: %s / %s / %s" % (prog(s, "create_canvas")[0], prog(s, "automation_1")[0], prog(s, "playbook_prompt")[0]))
 
 
-def t_glm52(s, uid, nick, log):
-    t_chat_n(s, uid, nick, log, "Model_chat_GLM5.2", 1, ["你好，请介绍一下你自己"])
-    t_chat_n(s, uid, nick, log, "chat_5", 5, ["你好", "今天天气怎么样？", "1+1等于几？", "Python是什么？", "推荐一本好书"])
+def t_glm52(s, uid, nick, log, codes=None):
+    if codes is None or "Model_chat_GLM5.2" in codes:
+        t_chat_n(s, uid, nick, log, "Model_chat_GLM5.2", 1, ["你好，请介绍一下你自己"])
+    if codes is None or "chat_5" in codes:
+        t_chat_n(s, uid, nick, log, "chat_5", 5, ["你好", "今天天气怎么样？", "1+1等于几？", "Python是什么？", "推荐一本好书"])
 
 
 
@@ -1228,7 +1236,7 @@ def t_makeup(s, uid, nick, log):
 def t_first_buddy(s, uid, nick, log):
     """新账号：领取第一只Buddy"""
     st, cur, tgt = prog(s, "first_buddy")
-    if st in ("completed", "claimed"):
+    if st is None or st in ("completed", "claimed"):
         return
     try:
         r = s.post(BASE + "/v2/activity/growth/buddy/first", json={}, timeout=20, verify=False).json()
@@ -1302,6 +1310,7 @@ def experience_expert_id(value):
 def experience_task_available(task, now=None):
     """按服务端开放时间过滤；日期不明确时跳过，避免误发付费对话。"""
     import datetime
+    import math
     if task.get("accept_status") in ("completed", "claimed"):
         return False, "已完成"
     if task.get("locked"):
@@ -1315,6 +1324,8 @@ def experience_task_available(task, now=None):
             value = str(raw).strip()
             if isinstance(raw, (int, float)) or value.replace(".", "", 1).isdigit():
                 timestamp = float(raw)
+                if not math.isfinite(timestamp):
+                    return False, "活动时间格式无法识别"
                 if timestamp <= 0:
                     continue
                 if timestamp > 1e11:
@@ -1449,19 +1460,14 @@ def experience_expert_chat(s, expert, uid):
             "text": text, "prompt": prompt, "model": model}
 
 
-def t_expert_experience_tasks(s, uid, nick, log):
+def t_expert_experience_tasks(s, uid, nick, log, tasks=None):
     """补齐六个指定专家任务；未知 expert_use_* 无法确认专家时跳过。"""
-    try:
-        response = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False)
-        response.raise_for_status()
-        payload = response.json()
-        if payload.get("code") not in (0, None):
-            log("   专家体验: 任务列表业务失败，跳过")
+    if tasks is None:
+        try:
+            tasks = fetch_growth_tasks(s)
+        except Exception:
+            log("   专家体验: 无法读取任务列表，跳过")
             return
-        tasks = (payload.get("data") or {}).get("tasks") or []
-    except Exception:
-        log("   专家体验: 无法读取任务列表，跳过")
-        return
     for task in tasks:
         if not isinstance(task, dict):
             continue
@@ -1477,7 +1483,10 @@ def t_expert_experience_tasks(s, uid, nick, log):
             status, _, _ = prog(s, code)
             if status in ("completed", "claimed"):
                 continue
-            if status in (None, "not_accepted"):
+            if status is None:
+                log("   专家体验[%s]: 当前任务状态无法确认，跳过" % code)
+                continue
+            if status == "not_accepted":
                 response = s.post(BASE + "/v2/activity/growth/tasks/accept",
                                   json={"task_codes": [code]}, timeout=20, verify=False)
                 response.raise_for_status()
@@ -1523,27 +1532,148 @@ def t_expert_experience_tasks(s, uid, nick, log):
 
 
 def t_unknown_tasks(s, uid, nick, log):
-    """检测脚本未覆盖的新任务，明确提示"""
-    known = {"create_canvas", "playbook_prompt", "RichMeow_Chat", "Library_read", "Expert_lighthouse",
-             "Expert_Philanthropy", "Hp_Appearance", "Buddy_App", "Buddy_App_QQ", "Model_chat_GLM5.2",
-             "black_cat", "Expert_team_use_3", "first_buddy", "chat_5", "skill_1", "expert_5",
-             "template_5", "automation_1", "workstation_expert"}
-    known.update(EXPERT_EXPERIENCE_TASKS)
-    r = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False).json()
-    for t in r.get("data", {}).get("tasks", []):
-        if not isinstance(t, dict):
-            continue
-        code = t.get("task_code", "")
-        st = t.get("accept_status", "")
-        if code in known or code.startswith("expert_use_") or st in ("claimed", "completed"):
-            continue
-        desc = t.get("task_desc", "")[:50]
-        if "subscribe" in code.lower() or "公众号" in (t.get("title", "") + desc):
-            log("   ⚠️新任务需手动: %s %s (%s) — 需微信扫码关注公众号" % (code, t.get("title", ""), desc))
-        elif "donat" in code.lower() or "捐款" in desc or "公益" in t.get("title", ""):
-            log("   ⚠️新任务需手动: %s %s (%s) — 涉及真实捐款" % (code, t.get("title", ""), desc))
+    """未知任务仅进入人工适配清单，不根据标题推断可执行代码。"""
+    tasks = fetch_growth_tasks(s)
+    for item in growth_task_plan(tasks, False):
+        if item["action"] == "manual":
+            log("   待适配[%s]: %s — %s" % (item["task_code"], item["title"], item["reason"]))
+
+
+def fetch_growth_tasks(s):
+    """只接受结构完整的实时任务列表；失败时不回退到硬编码任务。"""
+    import re
+    response = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False)
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict) or payload.get("code") not in (0, None):
+        raise ValueError("任务列表业务失败")
+    data = payload.get("data")
+    tasks = data.get("tasks") if isinstance(data, dict) else None
+    if not isinstance(tasks, list):
+        raise ValueError("任务列表结构异常")
+    seen = set()
+    for task in tasks:
+        code = task.get("task_code") if isinstance(task, dict) else None
+        if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}", code) or code in seen:
+            raise ValueError("任务编号异常或重复")
+        if not isinstance(task.get("accept_status"), str):
+            raise ValueError("任务状态缺失")
+        seen.add(code)
+    return tasks
+
+
+def growth_task_handlers():
+    """执行器只来自本地审阅过的代码，绝不从标题、链接或远端脚本生成。"""
+    handlers = {
+        "Expert_team_use_3": t_team_3,
+        "Buddy_App": t_buddy_apps, "Buddy_App_QQ": t_buddy_apps,
+        "Hp_Appearance": t_theme, "Library_read": t_library,
+        "create_canvas": t_canvas_automation, "automation_1": t_canvas_automation,
+        "playbook_prompt": t_canvas_automation,
+        "expert_5": t_expert_5, "template_5": t_template_5,
+        "Model_chat_GLM5.2": t_glm52, "chat_5": t_glm52,
+        "black_cat": t_black_cat, "first_buddy": t_first_buddy,
+    }
+    handlers.update({code: t_expert_experience_tasks for code in EXPERT_EXPERIENCE_TASKS})
+    return handlers
+
+
+def growth_task_plan(tasks, do_desktop):
+    """生成纯数据计划；未知任务即使标题相似也不匹配执行器。"""
+    handlers = growth_task_handlers()
+    plan = []
+    for task in tasks:
+        code = task["task_code"]
+        title = " ".join(str(task.get("title") or "").split())[:120]
+        status = task["accept_status"]
+        available, reason = experience_task_available(task)
+        if status == "claimed":
+            action, reason = "skip", "已领奖"
+        elif status == "completed":
+            action, reason = "claim", "仅领取服务端确认的奖励"
+        elif not available:
+            action = "skip"
+        elif status not in ("not_accepted", "accepted", "pending", "in_progress", "ongoing"):
+            action, reason = "manual", "未识别的任务状态"
+        elif code in ("RichMeow_Chat", "skill_1", "workstation_expert"):
+            action, reason = ("execute", "本地桌面执行器") if do_desktop else ("manual", "需 Windows 桌面端")
+        elif code not in handlers:
+            action, reason = "manual", "未知任务，需确认接口和费用后适配"
         else:
-            log("   ⚠️未覆盖新任务: %s %s (%s) — 请反馈更新脚本" % (code, t.get("title", ""), desc))
+            action, reason = "execute", "本地已支持的执行器"
+        description = " ".join(str(task.get("task_desc") or "").split())[:500]
+        plan.append({"task_code": code, "title": title, "description": description,
+                     "status": status, "action": action, "reason": reason})
+    return plan
+
+
+def run_growth_tasks(s, uid, nick, tok, log, do_desktop):
+    """发现、重查、登记后再调度；未知任务只通知人工确认。"""
+    result = {"manual": [], "executed": [], "error": False}
+    try:
+        initial = fetch_growth_tasks(s)
+    except Exception:
+        log("   任务发现失败：本轮跳过成长任务，不回退旧任务清单")
+        result["error"] = True
+        return result
+    plan = growth_task_plan(initial, do_desktop)
+    result["manual"] = [item for item in plan if item["action"] == "manual"]
+    for item in result["manual"]:
+        log("   待适配[%s]: %s — %s" % (item["task_code"], item["title"], item["reason"]))
+    handlers = growth_task_handlers()
+    for item in plan:
+        if item["action"] != "execute":
+            continue
+        code = item["task_code"]
+        # 每个任务再次读取，避免发现后下架/过期/锁定仍然产生操作。
+        try:
+            current = fetch_growth_tasks(s)
+            selected = next((task for task in current if task["task_code"] == code), None)
+            if selected is None or growth_task_plan([selected], do_desktop)[0]["action"] != "execute":
+                continue
+            if selected["accept_status"] == "not_accepted":
+                response = s.post(BASE + "/v2/activity/growth/tasks/accept",
+                                  json={"task_codes": [code]}, timeout=20, verify=False)
+                response.raise_for_status()
+                if response.json().get("code") not in (0, None):
+                    log("   任务[%s]: 接受失败，跳过" % code)
+                    continue
+                current = fetch_growth_tasks(s)
+                selected = next((task for task in current if task["task_code"] == code), None)
+                if selected is None or selected["accept_status"] == "not_accepted" or growth_task_plan([selected], do_desktop)[0]["action"] != "execute":
+                    continue
+            if code in ("RichMeow_Chat", "skill_1"):
+                t_desktop_tasks(s, uid, nick, tok, log, code == "RichMeow_Chat", code == "skill_1")
+            elif code == "workstation_expert":
+                t_workstation(s, uid, nick, log, tok)
+            else:
+                handler = handlers[code]
+                # 专家执行器只接收本地登记过的当前任务，不扩展任意 expert_use_*。
+                if handler is t_expert_experience_tasks:
+                    handler(s, uid, nick, log, tasks=[selected])
+                elif handler in (t_buddy_apps, t_canvas_automation, t_glm52):
+                    handler(s, uid, nick, log, codes={code})
+                else:
+                    handler(s, uid, nick, log)
+            result["executed"].append(code)
+        except Exception as exc:
+            log("   任务[%s]: %s，继续其他任务" % (code, type(exc).__name__))
+    return result
+
+
+def claim_completed_growth_tasks(s, log):
+    """仅按新读取的服务端 completed 状态领奖，未知任务也不猜完成条件。"""
+    try:
+        tasks = fetch_growth_tasks(s)
+    except Exception:
+        log("   无法读取领奖状态，本轮跳过领奖")
+        return
+    for task in tasks:
+        if task["accept_status"] == "completed":
+            try:
+                claim(s, task["task_code"], log)
+            except Exception as exc:
+                log("   领奖[%s]: %s，继续其他任务" % (task["task_code"], type(exc).__name__))
 
 
 # ---------- 单账号全流程 ----------
@@ -1588,28 +1718,10 @@ def run_account(idx, acc, do_desktop):
     log("🌱 成长: 等级%s 连签%s天 能量%s 累签%s天" % (prof.get("level", "?"), streak.get("days", "?"), energy, signed))
     if QUERY_ONLY:
         return msgs, {"idx": idx, "note": acc.get("note", ""), "done": 0, "total": 0, "rest": [], "level": "?", "energy": "?"}
-    # 桌面任务先做（新账号必须先有真实桌面会话，否则接受会被回滚、遥测不计数）
-    need_rich = prog(s, "RichMeow_Chat")[0] not in ("completed", "claimed")
-    need_skill = prog(s, "skill_1")[0] not in ("completed", "claimed")
-    if do_desktop and (need_rich or need_skill):
-        log("  🖥️ ── 桌面任务（引导优先） ──")
-        t_desktop_tasks(s, uid, nick, tok, log, need_rich, need_skill)
-    elif need_rich or need_skill:
-        log("── 桌面任务跳过(--no-desktop): RichMeow=%s skill_1=%s ──" % (need_rich, need_skill))
-    # 任务
-    log("  ☁️ ── 云端任务 ──")
-    t_accept_all(s, uid, nick, log)
+    # 每次执行以服务端当前任务为准；未知任务只生成待适配记录。
     t_sign(s, uid, nick, log)
-    t_team_3(s, uid, nick, log)
-    t_buddy_apps(s, uid, nick, log)
-    t_theme(s, uid, nick, log)
-    t_library(s, uid, nick, log)
-    t_canvas_automation(s, uid, nick, log)
-    t_expert_5(s, uid, nick, log)
-    t_expert_experience_tasks(s, uid, nick, log)
-    t_template_5(s, uid, nick, log)
-    t_glm52(s, uid, nick, log)
-    t_black_cat(s, uid, nick, log)
+    summary["task_discovery"] = run_growth_tasks(s, uid, nick, tok, log, do_desktop)
+    # 互动玩法不属于成长任务清单，保持原流程。
     t_badges(s, uid, nick, log)
     t_lottery(s, uid, nick, log)
     t_blindbox(s, uid, nick, log)
@@ -1617,21 +1729,8 @@ def run_account(idx, acc, do_desktop):
     t_travel(s, uid, nick, log)
     t_redeem(s, uid, nick, log, streak.get("days"))
     t_gift_compensation(s, uid, nick, log)
-    t_first_buddy(s, uid, nick, log)
     t_makeup(s, uid, nick, log)
-    t_workstation(s, uid, nick, log, tok)
-    t_unknown_tasks(s, uid, nick, log)
-    # 领奖
-    log("  🎁 ── 领奖 ──")
-    r = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False).json()
-    n = 0
-    for t in r.get("data", {}).get("tasks", []):
-        if isinstance(t, dict) and t.get("accept_status") == "completed":
-            claim(s, t.get("task_code", ""), log)
-            n += 1
-            time.sleep(1)
-    if n == 0:
-        log("   无待领奖励")
+    claim_completed_growth_tasks(s, log)
     # 终态
     st_all = s.get(BASE + "/v2/activity/growth/tasks", timeout=25, verify=False).json().get("data", {}).get("tasks", [])
     done = sum(1 for t in st_all if isinstance(t, dict) and t.get("accept_status") in ("claimed", "completed"))
@@ -1689,6 +1788,11 @@ def build_summary(summaries):
         lines.append("│ 🌱 等级%s  连签%s天  能量%s" % (level, streak, energy))
         lines.append("│ ✅ 任务: %d/%d  剩余: %s" % (done, total,
                      ", ".join(rest) if rest else "无"))
+        discovery = sm.get("task_discovery") or {}
+        for item in discovery.get("manual", []):
+            lines.append("│ 待适配: %s %s (%s)" % (item["task_code"], item["title"], item["reason"]))
+        if discovery.get("error"):
+            lines.append("│ 任务发现失败，本轮未自动执行成长任务")
         lines.append("└─────────────────────────")
         lines.append("")
 
@@ -1721,6 +1825,19 @@ def send_notify(title, content):
     except Exception as e:
         print("📢 推送异常: %s" % str(e)[:80])
     return False
+
+
+def discover_tasks():
+    reports = []
+    for index, account in enumerate(ACCOUNTS, 1):
+        try:
+            tasks = fetch_growth_tasks(new_api(account["access_token"]))
+            reports.append({"account_index": index, "tasks": growth_task_plan(tasks, False)})
+        except Exception:
+            reports.append({"account_index": index, "error": "无法读取有效任务列表"})
+    print(json.dumps(reports, ensure_ascii=False, indent=2))
+    if any("error" in report for report in reports):
+        sys.exit(1)
 
 
 def main():
@@ -1773,4 +1890,7 @@ def main():
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 if __name__ == "__main__":
-    main()
+    if "--discover-tasks" in sys.argv:
+        discover_tasks()
+    else:
+        main()
