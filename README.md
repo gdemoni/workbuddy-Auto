@@ -1,922 +1,200 @@
-# 🌱 WorkBuddy Auto
+# Qoder CN Auto
 
-> 把每天重复点击的工作交给 GitHub。  
-> 配置一次，云端自动签到、做任务、领奖励，不需要服务器，也不用一直开着电脑。
+基于 GitHub Actions 的 Qoder CN（国内版）每日自动签到工具，采用 OAuth Access Token（AT）和 Refresh Token（RT），不使用 PAT。
 
-![Python](https://img.shields.io/badge/Python-3.11-blue)
-![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-Automation-2088FF)
-![License](https://img.shields.io/badge/License-MIT-green)
+> **必须使用独立的私有仓库。** 本项目和 WorkBuddy Auto 一样，将续期后的凭证保存到私有仓库 JSON。该文件含有明文登录凭证，不得上传到公开仓库、Issue、PR 或截图中。不要将已保存过凭证的仓库改为公开。
 
-## ✨ 它能做什么
+## 功能
 
 | 功能 | 说明 |
 | --- | --- |
-| 🌞 每日签到 | 自动完成签到并领取奖励 |
-| 🌱 成长任务 | 自动执行成长中心的云端任务 |
-| 🎮 互动玩法 | 支持抽奖、盲盒、Buddy、旅行、连签兑换、补签等玩法 |
-| 🔄 Token 续期 | 自动刷新 Token，并保存最新状态 |
-| 👥 多账号 | 一个 JSON 文件可保存多个账号 |
-| 📣 消息通知 | 可选 PushPlus 微信通知 |
+| 每日签到 | 查询活动并领取服务端标记为可领取的奖励 |
+| Token 续期 | AT 到期前使用 RT 刷新，保存最新返回的凭证 |
+| 多账号 | 用手机号区分账号，一个 JSON 文件维护多个账号 |
+| 云端运行 | 本机仅首次获取凭证，后续由 GitHub Actions 定时运行 |
 
-GitHub Actions 默认在北京时间每天 **07:00、12:00 和 23:30** 自动运行。
+> 当前为实验版本，尚未进行真实账号签到验证。Qoder 可能要求客户端设备信息或限制活动资格，仅凭 AT/RT 不保证能领取积分；程序不会伪造设备身份或绕过限制。RT 的实际有效期以服务端为准。
 
-<details>
-<summary><strong>⚙️ WorkBuddy 技术原理（点击展开）</strong></summary>
+## 使用教程
 
-### 核心执行流程
+### 1. 创建私有仓库
 
-本项目采用 **GitHub Actions + Python + HTTP API** 的架构，不需要在云端安装或启动 WorkBuddy 桌面客户端。
+从本分支创建一份独立的私有仓库，并将本分支内容设为其默认分支。GitHub Actions 的 schedule 只会在默认分支触发。确认仓库可见性为 Private，并在 Settings → Actions → General 中允许 Read and write permissions。
 
-```mermaid
-flowchart TD
-    A[GitHub Actions 定时触发] --> B[读取账号认证状态]
-    B --> C{Token 是否需要续期}
-    C -->|是| D[刷新 Token]
-    C -->|否| E[查询状态并签到]
-    D --> E
-    E --> F[执行成长任务与领取奖励]
-    F --> G[保存最新状态]
-    G --> H[汇总结果与可选消息通知]
-```
+### 2. 获取本机 Token
 
-### 模块与职责
+登录自己有权使用的 Qoder CN 桌面账号。以下命令仅在本机读取当前用户的登录态，不发送网络请求，不修改客户端。执行时按提示输入账号手机号（用于 JSON 索引），选择输出格式：
 
-| 模块 | 实现原理 |
-| --- | --- |
-| 定时调度 | GitHub Actions 在 Linux Runner 上定时或手动执行 `daily.py` |
-| 账号管理 | 首次通过 GitHub Actions Secret 初始化账号，后续读取私有仓库中的账号状态 |
-| Token 续期 | 检查 Access Token 有效期及上次续期时间，按需刷新并保存更新后的认证状态 |
-| 每日签到 | 调用 WorkBuddy 服务端签到接口，处理签到结果 |
-| 成长任务 | 查询任务进度，执行支持云端运行的任务并领取已完成任务的奖励 |
-| 互动玩法 | 根据活动状态执行支持的互动操作 |
-| 结果通知 | 汇总账号执行结果，可选通过 PushPlus 发送通知 |
+- `1`：首次配置，输出 `手机号:AT:RT`
+- `2`：后续维护，输出标准 JSON
 
-### 设计特点与运行边界
+#### 🍎 macOS（新版 Qoder CN 桌面客户端）
 
-- **云端执行**：签到与支持的成长任务通过 HTTP 请求完成，本地电脑无需持续开机。
-- **状态持久化**：每次工作流结束后保存更新的认证状态，供下一轮运行使用。
-- **多账号隔离**：逐账号执行，尽量避免单个账号异常影响其他账号。
-- **按状态执行**：根据任务完成情况执行待办，减少重复请求。
-- **平台限制**：依赖 Windows 桌面端的任务在 Linux Runner 中跳过；服务端活动规则、账号资格及接口变更可能影响执行。
-
-### 安全与维护
-
-- 运行仓库必须为私有仓库，避免将真实凭据、账号状态文件或日志公开。
-- Token 自动续期不等于永久有效，认证失效时仍需重新登录授权。
-- 工作流成功不一定代表所有奖励均已到账，应结合服务端状态及执行日志核对。
-- 后续维护应优先启用 HTTPS 证书校验、减少凭据在 Git 历史中的留存，并完善业务响应与奖励到账校验。
-
-</details>
-
-## 🚀 五分钟部署
-
-### 1. 用模板创建自己的仓库
-
-点击页面右上角：
-
-```text
-Use this template
-→ Create a new repository
-```
-
-+ 仓库名称可以随意填写
-+ 可见性必须选择 `Private`
-+ 最后点击 `Create repository`
-
-> [!IMPORTANT]
-> 使用中的仓库必须保持私有。任务运行后会保存用于自动续期的 Token，不要把自己的运行仓库公开。
-
-### 2. 获取 Token
-
-先在电脑上安装并登录 WorkBuddy，进入主界面后再运行对应命令。按提示填写**当前登录账号的手机号**。
-
-以下四段命令均可**独立运行**，自行读取并处理本机凭据，不依赖其他命令或剪贴板已有内容。支持明文及受支持的 `$wbEncrypted / suite 1` 加密字段；其他客户端版本可能需要进一步适配。
-
-命令只读取认证文件，不修改客户端登录状态、不发送网络请求。加密字段通过本机 WorkBuddy 客户端运行时处理。提取成功不代表已通过服务端有效性验证。
-
-#### 首次配置：获取 手机号:AT:RT
-
-仅在首次配置 GitHub Secret 时，按系统选择下面一段命令。输出格式为 `手机号:AT:RT`，复制完整一行到第 3 步的 `WORKBUDDY_REFRESH_TOKEN`。
-
-<details>
-<summary><strong>🍎 macOS 获取命令（首次配置）</strong></summary>
-
-打开 Terminal，确认有 Python 3。完整复制代码块，包含第一行 `python3 - <<'PY'` 和最后一行 `PY`。
+需要 Python 3、系统 OpenSSL。系统钥匙串若弹出访问授权，请确认请求来自自己刚运行的命令。
 
 ```bash
 python3 - <<'PY'
+import hashlib
 import json
-import os
-import plistlib
 import re
 import subprocess
-import sys
 from pathlib import Path
 
-def fail(msg):
-    sys.exit("提取失败：" + msg)
+with open("/dev/tty", "r+") as tty:
+    tty.write("请输入当前账号手机号：")
+    tty.flush()
+    phone = tty.readline().strip()
+    tty.write("输出格式（1=首次配置，2=JSON）：")
+    tty.flush()
+    mode = tty.readline().strip()
+
+if not re.fullmatch(r"\+?[0-9]{5,20}", phone) or mode not in ("1", "2"):
+    raise SystemExit("手机号或输出格式不正确")
+
+root = Path.home() / "Library" / "Application Support"
+paths = [root / name / "auth.v1.dat" for name in
+         ("com.qodercn.app.stable", "com.qoder.cn.app.stable")]
+path = next((p for p in paths if p.is_file()), None)
+if path is None:
+    raise SystemExit("未找到新版 Qoder CN 登录态，请先登录客户端")
+
+blob = path.read_bytes()
+if not blob.startswith(b"v10"):
+    raise SystemExit("不支持当前客户端凭证格式")
 
 try:
-    with open("/dev/tty", "w") as tty:
-        tty.write("请输入当前 WorkBuddy 账号的手机号：")
-        tty.flush()
-    with open("/dev/tty", "r") as tty:
-        phone = tty.readline().strip()
-except OSError:
-    fail("无法读取手机号，请在 Mac 终端运行。")
-if not re.fullmatch(r"\+?[0-9]{5,20}", phone):
-    fail("手机号为空或格式不正确。")
+    password = subprocess.check_output(
+        ["security", "find-generic-password", "-s", "Qoder CN App Safe Storage",
+         "-a", "Qoder CN App Key", "-w"], timeout=60).rstrip(b"\r\n")
+    key = hashlib.pbkdf2_hmac("sha1", password, b"saltysalt", 1003, 16)
+    plain = subprocess.check_output(
+        ["openssl", "enc", "-d", "-aes-128-cbc", "-K", key.hex(),
+         "-iv", "20" * 16], input=blob[3:], stderr=subprocess.DEVNULL)
+    auth = json.loads(plain)
+    at, rt = auth["token"], auth["refreshToken"]
+except (subprocess.SubprocessError, ValueError, KeyError):
+    raise SystemExit("无法读取登录态，请确认客户端版本和钥匙串授权") from None
 
-path = Path.home() / "Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info"
-try:
-    data = json.loads(path.read_text(encoding="utf-8"))
-except Exception:
-    fail("无法读取认证文件，请先登录 WorkBuddy。")
-auth = data.get("auth") or {}
-values = {}
-for field in ("accessToken", "refreshToken"):
-    top = data.get(field)
-    values[field] = top if isinstance(top, str) and top else auth.get(field)
-    if values[field] is None:
-        fail("认证文件缺少 " + field)
-
-js = r"""
-const crypto = require('crypto');
-let input = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', s => input += s);
-process.stdin.on('end', () => {
-  let key;
-  try {
-    function decrypt(v) {
-      if (typeof v === 'string') return v;
-      if (!v || v.$wbEncrypted !== 1) throw Error('UNSUPPORTED_FORMAT');
-      const e = JSON.parse(Buffer.from(v.envelope,'base64').toString('utf8'));
-      if (e.suite !== 1) throw Error('UNSUPPORTED_SUITE');
-      if (!key) {
-        const p = JSON.parse(process._linkedBinding('electron_browser_workbuddy_storage').loggerGet());
-        if (p.version !== 1 || typeof p.atRestSecretKey !== 'string')
-          throw Error('RUNTIME_UNAVAILABLE');
-        key = crypto.createHash('sha256').update(p.atRestSecretKey,'utf8').digest();
-      }
-      if (crypto.createHash('sha256').update(key).digest('hex').slice(0,16) !== e.keyId)
-        throw Error('KEY_MISMATCH');
-      function lp(s) {
-        const b = Buffer.from(s,'utf8'), n = Buffer.alloc(4);
-        n.writeUInt32BE(b.length);
-        return Buffer.concat([n,b]);
-      }
-      const aad = Buffer.concat([
-        Buffer.from('WB-AAD\0','ascii'), Buffer.from([1]),
-        lp('WBEV1'), lp('sym-v1'), Buffer.from([0,0,0,1]),
-        lp(e.keyId), Buffer.from([2,0,0])
-      ]);
-      const c = crypto.createDecipheriv('aes-256-gcm',key,Buffer.from(e.nonce,'base64'),{authTagLength:16});
-      c.setAAD(aad);
-      c.setAuthTag(Buffer.from(e.authTag,'base64'));
-      const plain = Buffer.concat([c.update(Buffer.from(e.ciphertext,'base64')),c.final()]);
-      try { return plain.toString('utf8'); }
-      finally { plain.fill(0); }
-    }
-    const result = {};
-    for (const [k,v] of Object.entries(JSON.parse(input))) result[k] = decrypt(v);
-    process.stdout.write(JSON.stringify({ok:true,result}));
-  } catch (e) {
-    const allowed = ['UNSUPPORTED_FORMAT','UNSUPPORTED_SUITE','RUNTIME_UNAVAILABLE','KEY_MISMATCH'];
-    process.stdout.write(JSON.stringify({
-      ok:false,error:allowed.includes(e.message) ? e.message : 'DECRYPT_FAILED'
-    }));
-  } finally {
-    if (key) key.fill(0);
-  }
-});
-"""
-
-if any(not isinstance(v, str) for v in values.values()):
-    executables = []
-    override = os.environ.get("WORKBUDDY_EXE")
-    if override:
-        executables.append(Path(override).expanduser())
-    else:
-        for root in (Path("/Applications"), Path.home() / "Applications"):
-            for bundle in root.glob("*.app"):
-                if "workbuddy" not in bundle.name.lower():
-                    continue
-                try:
-                    with (bundle / "Contents/Info.plist").open("rb") as f:
-                        name = plistlib.load(f)["CFBundleExecutable"]
-                    if Path(name).name == name:
-                        executables.append(bundle / "Contents/MacOS" / name)
-                except Exception:
-                    pass
-    executables = [p for p in executables if p.is_file()]
-    if not executables:
-        fail("未找到 WorkBuddy 客户端。")
-    env = os.environ.copy()
-    env["ELECTRON_RUN_AS_NODE"] = "1"
-    errors = []
-    for exe in executables:
-        try:
-            proc = subprocess.run(
-                [str(exe), "-e", js], input=json.dumps(values),
-                text=True, capture_output=True, env=env, timeout=20
-            )
-            result = json.loads(proc.stdout)
-            if result.get("ok"):
-                values = result["result"]
-                break
-            errors.append(result.get("error", "UNKNOWN"))
-        except subprocess.TimeoutExpired:
-            errors.append("TIMEOUT")
-        except Exception:
-            errors.append("RUNTIME_UNAVAILABLE")
-    else:
-        fail("解密未成功：" + ", ".join(errors))
-
-def normalize(v):
-    if not isinstance(v, str):
-        return ""
-    v = v.strip()
-    for _ in range(2):
-        try:
-            decoded = json.loads(v)
-        except (ValueError, TypeError):
-            break
-        if not isinstance(decoded, str):
-            break
-        v = decoded.strip()
-    return v
-
-at = normalize(values["accessToken"])
-rt = normalize(values["refreshToken"])
-for name, value in (("AT", at), ("RT", rt)):
-    if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", value):
-        fail(name + " 为空或格式异常，未输出凭据。")
-
-print(f"{phone}:{at}:{rt}")
+if not isinstance(at, str) or not isinstance(rt, str) or not at.startswith("dt-") or not rt.startswith("drt-"):
+    raise SystemExit("未找到有效的设备 OAuth AT/RT")
+if mode == "1":
+    print(f"{phone}:{at}:{rt}")
+else:
+    print(json.dumps({phone: {"access_token": at, "refresh_token": rt}},
+                     ensure_ascii=False, indent=2))
 PY
 ```
 
-</details>
+#### 🪟 Windows（新版 Qoder CN 桌面客户端）
 
-<details>
-<summary><strong>🪟 Windows 获取命令（首次配置）</strong></summary>
+需要 PowerShell 7.4 或以上（使用当前登录 Windows 用户执行）。
 
-打开 **PowerShell（不是 CMD）**，完整复制代码块运行。不需要另装 Python 或 Node.js。成功后显示完整一行并尝试复制到剪贴板。
-
-```param([string]$Phone)
-
+```powershell
 $ErrorActionPreference = "Stop"
-try {
-    if ($Phone) { $phone = $Phone.Trim() }
-    else { $phone = (Read-Host "请输入当前 WorkBuddy 账号的手机号").Trim() }
-    if ($phone -notmatch '^\+?[0-9]{5,20}$') { throw "手机号格式不正确" }
-
-    # 1. 自动定位真正的 Electron 主程序 WorkBuddy-app.exe（不是外层启动器 WorkBuddy.exe）
-    $exe = $null
-    if ($env:WORKBUDDY_EXE -and (Test-Path -LiteralPath $env:WORKBUDDY_EXE -PathType Leaf)) {
-        $exe = $env:WORKBUDDY_EXE
-    }
-    if (-not $exe) {
-        $roots = @()
-        foreach ($hive in @(
-            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
-            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
-            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
-        )) {
-            foreach ($app in (Get-ItemProperty $hive -ErrorAction SilentlyContinue)) {
-                if ($app.DisplayName -notlike "*WorkBuddy*") { continue }
-                if ($app.DisplayIcon) {
-                    $icon = ([string]$app.DisplayIcon -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
-                    if ($icon) { $roots += (Split-Path -Parent $icon) }
-                }
-                if ($app.InstallLocation) { $roots += $app.InstallLocation }
-            }
-        }
-        $roots += @(
-            "$env:LOCALAPPDATA\Programs\WorkBuddy"
-            "$env:LOCALAPPDATA\WorkBuddy"
-            "$env:ProgramFiles\WorkBuddy"
-            "${env:ProgramFiles(x86)}\WorkBuddy"
-        )
-        foreach ($root in ($roots | Where-Object { $_ } | Select-Object -Unique)) {
-            $vdir = Join-Path $root "versions"
-            if (-not (Test-Path -LiteralPath $vdir)) { continue }
-            $cand = Get-ChildItem -LiteralPath $vdir -Directory -ErrorAction SilentlyContinue |
-                Sort-Object { try { [version]$_.Name } catch { [version]'0.0.0' } } -Descending |
-                ForEach-Object { Join-Path $_.FullName "WorkBuddy-app.exe" } |
-                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
-                Select-Object -First 1
-            if ($cand) { $exe = $cand; break }
-        }
-    }
-    if (-not $exe) { throw '找不到 WorkBuddy-app.exe，请先登录并运行 WorkBuddy，或设置 $env:WORKBUDDY_EXE' }
-
-    # 2. 读取认证文件
-    $info = Join-Path $env:LOCALAPPDATA "CodeBuddyExtension\Data\Public\auth\workbuddy-desktop.info"
-    if (-not (Test-Path -LiteralPath $info)) { throw "找不到认证文件，请先登录 WorkBuddy" }
-    $raw = Get-Content -LiteralPath $info -Raw -Encoding UTF8
-
-    # 3. 借用客户端运行时解出 at/rt
-    $js = @'
-const crypto = require('crypto');
-let input = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', s => input += s);
-process.stdin.on('end', () => {
-  let key;
-  function lp(s) { const b = Buffer.from(s, 'utf8'), n = Buffer.alloc(4); n.writeUInt32BE(b.length); return Buffer.concat([n, b]); }
-  function dec(v) {
-    if (typeof v === 'string') return v;
-    if (!v || v.$wbEncrypted !== 1) throw Error('UNSUPPORTED_FORMAT');
-    const e = JSON.parse(Buffer.from(v.envelope, 'base64').toString('utf8'));
-    if (e.suite !== 1) throw Error('UNSUPPORTED_SUITE');
-    if (!key) {
-      const p = JSON.parse(process._linkedBinding('electron_browser_workbuddy_storage').loggerGet());
-      if (p.version !== 1 || typeof p.atRestSecretKey !== 'string') throw Error('RUNTIME_UNAVAILABLE');
-      key = crypto.createHash('sha256').update(p.atRestSecretKey, 'utf8').digest();
-    }
-    if (crypto.createHash('sha256').update(key).digest('hex').slice(0, 16) !== e.keyId) throw Error('KEY_MISMATCH');
-    const aad = Buffer.concat([
-      Buffer.from('WB-AAD\0', 'ascii'), Buffer.from([1]),
-      lp('WBEV1'), lp('sym-v1'), Buffer.from([0, 0, 0, 1]),
-      lp(e.keyId), Buffer.from([2, 0, 0])
-    ]);
-    const c = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(e.nonce, 'base64'), { authTagLength: 16 });
-    c.setAAD(aad);
-    c.setAuthTag(Buffer.from(e.authTag, 'base64'));
-    const pl = Buffer.concat([c.update(Buffer.from(e.ciphertext, 'base64')), c.final()]);
-    try { return pl.toString('utf8'); } finally { pl.fill(0); }
-  }
-  try {
-    const d = JSON.parse(input);
-    const pick = n => { let v = d[n]; if (v == null && d.auth) v = d.auth[n]; return v; };
-    process.stdout.write(JSON.stringify({ ok: true, at: dec(pick('accessToken')), rt: dec(pick('refreshToken')) }));
-  } catch (e) {
-    process.stdout.write(JSON.stringify({ ok: false, error: e.message }));
-  } finally { if (key) key.fill(0); }
-});
-'@
-
-    $jsFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), "wb_dec_" + [guid]::NewGuid().ToString("N") + ".js")
-    [IO.File]::WriteAllText($jsFile, $js, (New-Object Text.UTF8Encoding($false)))
-    try {
-        $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = $exe
-        $psi.Arguments = '"' + $jsFile + '"'
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
-        $psi.RedirectStandardInput = $true
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
-        $env:ELECTRON_RUN_AS_NODE = "1"
-        try {
-            $proc = [System.Diagnostics.Process]::Start($psi)
-            $outTask = $proc.StandardOutput.ReadToEndAsync()
-            $proc.StandardInput.Write($raw)
-            $proc.StandardInput.Close()
-            if (-not $proc.WaitForExit(20000)) { $proc.Kill(); throw "解密超时" }
-            $reply = $outTask.GetAwaiter().GetResult() | ConvertFrom-Json
-        } finally {
-            Remove-Item Env:\ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-        }
-    } finally {
-        Remove-Item -LiteralPath $jsFile -Force -ErrorAction SilentlyContinue
-    }
-    if (-not $reply.ok) { throw "解密失败：" + $reply.error }
-
-    # 4. 清洗并校验
-    $tokens = @{}
-    foreach ($pair in @(@('accessToken', $reply.at), @('refreshToken', $reply.rt))) {
-        $name = $pair[0]; $v = ([string]$pair[1]).Trim()
-        for ($i = 0; $i -lt 2; $i++) {
-            try { $d = ConvertFrom-Json -InputObject $v -ErrorAction Stop; if ($d -isnot [string]) { break }; $v = $d.Trim() } catch { break }
-        }
-        if (-not $v -or $v -cnotmatch '^[A-Za-z0-9._~+/-]+=*$') { throw "$name 为空或格式异常" }
-        $tokens[$name] = $v
-    }
-
-    $text = "{0}:{1}:{2}" -f $phone, $tokens["accessToken"], $tokens["refreshToken"]
-    Write-Output $text
-    try {
-        Set-Clipboard -Value $text -ErrorAction Stop
-        Write-Host "已复制到剪贴板，可直接粘贴到 GitHub Secret" -ForegroundColor Green
-    } catch {
-        Write-Host "自动复制失败，请手动复制上面的输出" -ForegroundColor Yellow
-    }
-} catch {
-    Write-Host ("提取失败：" + $_.Exception.Message) -ForegroundColor Red
+$phone = (Read-Host "请输入当前账号手机号").Trim()
+$mode = (Read-Host "输出格式（1=首次配置，2=JSON）").Trim()
+if ($phone -notmatch '^\+?[0-9]{5,20}$' -or $mode -notin @("1","2")) {
+    throw "手机号或输出格式不正确"
 }
+$root = @("com.qodercn.app.stable", "com.qoder.cn.app.stable") |
+    ForEach-Object { Join-Path $env:APPDATA $_ } |
+    Where-Object { Test-Path (Join-Path $_ "auth.v1.dat") } |
+    Select-Object -First 1
+if (-not $root) { throw "未找到新版 Qoder CN 登录态，请先登录客户端" }
 
+Add-Type -AssemblyName System.Security.Cryptography.ProtectedData
+$localState = Get-Content -Raw (Join-Path $root "Local State") | ConvertFrom-Json
+$wrapped = [Convert]::FromBase64String($localState.os_crypt.encrypted_key)
+if ([Text.Encoding]::ASCII.GetString($wrapped,0,5) -ne "DPAPI") {
+    throw "不支持当前客户端的密钥格式"
+}
+$key = [Security.Cryptography.ProtectedData]::Unprotect(
+    [byte[]]$wrapped[5..($wrapped.Length-1)],
+    $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+$blob = [IO.File]::ReadAllBytes((Join-Path $root "auth.v1.dat"))
+if ($blob.Length -le 31 -or [Text.Encoding]::ASCII.GetString($blob,0,3) -ne "v10") {
+    throw "不支持当前客户端凭证格式"
+}
+$nonce = [byte[]]$blob[3..14]
+$cipher = [byte[]]$blob[15..($blob.Length-17)]
+$tag = [byte[]]$blob[($blob.Length-16)..($blob.Length-1)]
+$plain = [byte[]]::new($cipher.Length)
+$aes = [Security.Cryptography.AesGcm]::new($key,16)
+try { $aes.Decrypt($nonce,$cipher,$tag,$plain) } finally { $aes.Dispose() }
+$auth = [Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json
+$at = $auth.token
+$rt = $auth.refreshToken
+if ($at -notlike "dt-*" -or $rt -notlike "drt-*") {
+    throw "未找到有效的设备 OAuth AT/RT"
+}
+if ($mode -eq "1") {
+    Write-Output ("${phone}:${at}:${rt}")
+} else {
+    @{ $phone = @{ access_token = $at; refresh_token = $rt } } |
+        ConvertTo-Json -Depth 4
+}
 ```
 
-</details>
+这两段命令面向使用 `auth.v1.dat` 的新版客户端。老版本的存储布局可能不同，遇到格式不支持时请勿尝试将凭证上传给其他人。根据公开项目的存储格式说明编写，尚未在真实 macOS / Windows 客户端验证。
 
-#### 后续维护：生成 JSON 文件内容
+### 3. 首次配置 GitHub Secret
 
-添加或更新账号时，再按系统选择下面一段命令。输出为完整 JSON，用于编辑私有仓库中的 `wb_refresh_tokens.json`，不要填入首次配置的 Secret。
+在私有仓库进入 Settings → Secrets and variables → Actions → New repository secret。
 
-<details>
-<summary><strong>🍎 macOS 生成 JSON 命令（后续维护）</strong></summary>
+- **Name:** `QODER_REFRESH_TOKEN`
+- **Secret:** 粘贴第 2 步选择模式 1 的完整输出。
 
-打开 Terminal，完整复制代码块运行。这段命令可独立执行，不需要先运行首次配置命令。
+多个账号可在首次配置时逐行填写：
 
-```bash
-python3 - <<'PY'
-import json
-import os
-import plistlib
-import re
-import subprocess
-import sys
-from pathlib import Path
-
-def fail(msg):
-    sys.exit("提取失败：" + msg)
-
-try:
-    with open("/dev/tty", "w") as tty:
-        tty.write("请输入当前 WorkBuddy 账号的手机号：")
-        tty.flush()
-    with open("/dev/tty", "r") as tty:
-        phone = tty.readline().strip()
-except OSError:
-    fail("无法读取手机号，请在 Mac 终端运行。")
-if not re.fullmatch(r"\+?[0-9]{5,20}", phone):
-    fail("手机号为空或格式不正确。")
-
-path = Path.home() / "Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info"
-try:
-    data = json.loads(path.read_text(encoding="utf-8"))
-except Exception:
-    fail("无法读取认证文件，请先登录 WorkBuddy。")
-auth = data.get("auth") or {}
-values = {}
-for field in ("accessToken", "refreshToken"):
-    top = data.get(field)
-    values[field] = top if isinstance(top, str) and top else auth.get(field)
-    if values[field] is None:
-        fail("认证文件缺少 " + field)
-
-js = r"""
-const crypto = require('crypto');
-let input = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', s => input += s);
-process.stdin.on('end', () => {
-  let key;
-  try {
-    function decrypt(v) {
-      if (typeof v === 'string') return v;
-      if (!v || v.$wbEncrypted !== 1) throw Error('UNSUPPORTED_FORMAT');
-      const e = JSON.parse(Buffer.from(v.envelope,'base64').toString('utf8'));
-      if (e.suite !== 1) throw Error('UNSUPPORTED_SUITE');
-      if (!key) {
-        const p = JSON.parse(process._linkedBinding('electron_browser_workbuddy_storage').loggerGet());
-        if (p.version !== 1 || typeof p.atRestSecretKey !== 'string')
-          throw Error('RUNTIME_UNAVAILABLE');
-        key = crypto.createHash('sha256').update(p.atRestSecretKey,'utf8').digest();
-      }
-      if (crypto.createHash('sha256').update(key).digest('hex').slice(0,16) !== e.keyId)
-        throw Error('KEY_MISMATCH');
-      function lp(s) {
-        const b = Buffer.from(s,'utf8'), n = Buffer.alloc(4);
-        n.writeUInt32BE(b.length);
-        return Buffer.concat([n,b]);
-      }
-      const aad = Buffer.concat([
-        Buffer.from('WB-AAD\0','ascii'), Buffer.from([1]),
-        lp('WBEV1'), lp('sym-v1'), Buffer.from([0,0,0,1]),
-        lp(e.keyId), Buffer.from([2,0,0])
-      ]);
-      const c = crypto.createDecipheriv('aes-256-gcm',key,Buffer.from(e.nonce,'base64'),{authTagLength:16});
-      c.setAAD(aad);
-      c.setAuthTag(Buffer.from(e.authTag,'base64'));
-      const plain = Buffer.concat([c.update(Buffer.from(e.ciphertext,'base64')),c.final()]);
-      try { return plain.toString('utf8'); }
-      finally { plain.fill(0); }
-    }
-    const result = {};
-    for (const [k,v] of Object.entries(JSON.parse(input))) result[k] = decrypt(v);
-    process.stdout.write(JSON.stringify({ok:true,result}));
-  } catch (e) {
-    const allowed = ['UNSUPPORTED_FORMAT','UNSUPPORTED_SUITE','RUNTIME_UNAVAILABLE','KEY_MISMATCH'];
-    process.stdout.write(JSON.stringify({
-      ok:false,error:allowed.includes(e.message) ? e.message : 'DECRYPT_FAILED'
-    }));
-  } finally {
-    if (key) key.fill(0);
-  }
-});
-"""
-
-if any(not isinstance(v, str) for v in values.values()):
-    executables = []
-    override = os.environ.get("WORKBUDDY_EXE")
-    if override:
-        executables.append(Path(override).expanduser())
-    else:
-        for root in (Path("/Applications"), Path.home() / "Applications"):
-            for bundle in root.glob("*.app"):
-                if "workbuddy" not in bundle.name.lower():
-                    continue
-                try:
-                    with (bundle / "Contents/Info.plist").open("rb") as f:
-                        name = plistlib.load(f)["CFBundleExecutable"]
-                    if Path(name).name == name:
-                        executables.append(bundle / "Contents/MacOS" / name)
-                except Exception:
-                    pass
-    executables = [p for p in executables if p.is_file()]
-    if not executables:
-        fail("未找到 WorkBuddy 客户端。")
-    env = os.environ.copy()
-    env["ELECTRON_RUN_AS_NODE"] = "1"
-    errors = []
-    for exe in executables:
-        try:
-            proc = subprocess.run(
-                [str(exe), "-e", js], input=json.dumps(values),
-                text=True, capture_output=True, env=env, timeout=20
-            )
-            result = json.loads(proc.stdout)
-            if result.get("ok"):
-                values = result["result"]
-                break
-            errors.append(result.get("error", "UNKNOWN"))
-        except subprocess.TimeoutExpired:
-            errors.append("TIMEOUT")
-        except Exception:
-            errors.append("RUNTIME_UNAVAILABLE")
-    else:
-        fail("解密未成功：" + ", ".join(errors))
-
-def normalize(v):
-    if not isinstance(v, str):
-        return ""
-    v = v.strip()
-    for _ in range(2):
-        try:
-            decoded = json.loads(v)
-        except (ValueError, TypeError):
-            break
-        if not isinstance(decoded, str):
-            break
-        v = decoded.strip()
-    return v
-
-at = normalize(values["accessToken"])
-rt = normalize(values["refreshToken"])
-for name, value in (("AT", at), ("RT", rt)):
-    if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", value):
-        fail(name + " 为空或格式异常，未输出凭据。")
-
-result = {
-    phone: {
-        "refresh_token": rt,
-        "access_token": at
-    }
-}
-print(json.dumps(result, ensure_ascii=False, indent=2))
-PY
+```text
+13800138000:dt-示例AT:drt-示例RT
+13900139000:dt-示例AT:drt-示例RT
 ```
 
-</details>
+不要将真实 Token 写入 README 或公开仓库。
 
-<details>
-<summary><strong>🪟 Windows 生成 JSON 命令（后续维护）</strong></summary>
+### 4. 运行 Actions
 
-打开 PowerShell，完整复制代码块运行。这段命令可独立执行，不读取剪贴板；成功后显示 JSON 并尝试复制到剪贴板。
+进入 Actions → Qoder CN Daily → Run workflow。首次运行会生成并保存 `qoder_refresh_tokens.json`。之后默认北京时间 07:00、12:00、23:30 执行，服务端已领取的活动不会重复提交；无可领取活动不等于签到成功。
 
-```param([string]$Phone)
+### 5. 后续添加或更新账号
 
-$ErrorActionPreference = "Stop"
-try {
-    if ($Phone) { $phone = $Phone.Trim() }
-    else { $phone = (Read-Host '请输入账号手机号').Trim() }
-    if ($phone -notmatch '^\+?[0-9]{5,20}$') { throw '手机号格式不正确' }
+首次生成 JSON 后，CI 优先读取仓库中的 `qoder_refresh_tokens.json`，不再读取启动 Secret。
 
-    # 1. 定位真正的 Electron 主程序 WorkBuddy-app.exe（不是外层启动器 WorkBuddy.exe）
-    $exe = $null
-    if ($env:WORKBUDDY_EXE -and (Test-Path -LiteralPath $env:WORKBUDDY_EXE -PathType Leaf)) {
-        $exe = $env:WORKBUDDY_EXE
-    }
-    if (-not $exe) {
-        $roots = @()
-        foreach ($hive in @(
-            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
-            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
-            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
-        )) {
-            foreach ($app in (Get-ItemProperty $hive -ErrorAction SilentlyContinue)) {
-                if ($app.DisplayName -notlike "*WorkBuddy*") { continue }
-                if ($app.DisplayIcon) {
-                    $icon = ([string]$app.DisplayIcon -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')
-                    if ($icon) { $roots += (Split-Path -Parent $icon) }
-                }
-                if ($app.InstallLocation) { $roots += $app.InstallLocation }
-            }
-        }
-        $roots += @(
-            "$env:LOCALAPPDATA\Programs\WorkBuddy"
-            "$env:LOCALAPPDATA\WorkBuddy"
-            "$env:ProgramFiles\WorkBuddy"
-            "${env:ProgramFiles(x86)}\WorkBuddy"
-        )
-        foreach ($root in ($roots | Where-Object { $_ } | Select-Object -Unique)) {
-            $vdir = Join-Path $root "versions"
-            if (-not (Test-Path -LiteralPath $vdir)) { continue }
-            $cand = Get-ChildItem -LiteralPath $vdir -Directory -ErrorAction SilentlyContinue |
-                Sort-Object { try { [version]$_.Name } catch { [version]'0.0.0' } } -Descending |
-                ForEach-Object { Join-Path $_.FullName "WorkBuddy-app.exe" } |
-                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
-                Select-Object -First 1
-            if ($cand) { $exe = $cand; break }
-        }
-    }
-    if (-not $exe) { throw '找不到 WorkBuddy-app.exe，请先登录并运行 WorkBuddy，或设置 $env:WORKBUDDY_EXE' }
-
-    # 2. 读取认证文件
-    $info = Join-Path $env:LOCALAPPDATA "CodeBuddyExtension\Data\Public\auth\workbuddy-desktop.info"
-    if (-not (Test-Path -LiteralPath $info)) { throw '找不到认证文件，请先登录 WorkBuddy' }
-    $raw = Get-Content -LiteralPath $info -Raw -Encoding UTF8
-
-    # 3. 借用客户端运行时解密
-    $js = @'
-const crypto = require('crypto');
-let input = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', s => input += s);
-process.stdin.on('end', () => {
-  let key;
-  function lp(s) { const b = Buffer.from(s, 'utf8'), n = Buffer.alloc(4); n.writeUInt32BE(b.length); return Buffer.concat([n, b]); }
-  function dec(v) {
-    if (typeof v === 'string') return v;
-    if (!v || v.$wbEncrypted !== 1) throw Error('UNSUPPORTED_FORMAT');
-    const e = JSON.parse(Buffer.from(v.envelope, 'base64').toString('utf8'));
-    if (e.suite !== 1) throw Error('UNSUPPORTED_SUITE');
-    if (!key) {
-      const p = JSON.parse(process._linkedBinding('electron_browser_workbuddy_storage').loggerGet());
-      if (p.version !== 1 || typeof p.atRestSecretKey !== 'string') throw Error('RUNTIME_UNAVAILABLE');
-      key = crypto.createHash('sha256').update(p.atRestSecretKey, 'utf8').digest();
-    }
-    if (crypto.createHash('sha256').update(key).digest('hex').slice(0, 16) !== e.keyId) throw Error('KEY_MISMATCH');
-    const aad = Buffer.concat([
-      Buffer.from('WB-AAD\0', 'ascii'), Buffer.from([1]),
-      lp('WBEV1'), lp('sym-v1'), Buffer.from([0, 0, 0, 1]),
-      lp(e.keyId), Buffer.from([2, 0, 0])
-    ]);
-    const c = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(e.nonce, 'base64'), { authTagLength: 16 });
-    c.setAAD(aad);
-    c.setAuthTag(Buffer.from(e.authTag, 'base64'));
-    const pl = Buffer.concat([c.update(Buffer.from(e.ciphertext, 'base64')), c.final()]);
-    try { return pl.toString('utf8'); } finally { pl.fill(0); }
-  }
-  try {
-    const d = JSON.parse(input);
-    const pick = n => { let v = d[n]; if (v == null && d.auth) v = d.auth[n]; return v; };
-    process.stdout.write(JSON.stringify({ ok: true, at: dec(pick('accessToken')), rt: dec(pick('refreshToken')) }));
-  } catch (e) {
-    process.stdout.write(JSON.stringify({ ok: false, error: e.message }));
-  } finally { if (key) key.fill(0); }
-});
-'@
-
-    $jsFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), "wb_dec_" + [guid]::NewGuid().ToString("N") + ".js")
-    [IO.File]::WriteAllText($jsFile, $js, (New-Object Text.UTF8Encoding($false)))
-    try {
-        $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = $exe
-        $psi.Arguments = '"' + $jsFile + '"'
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
-        $psi.RedirectStandardInput = $true
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
-        $env:ELECTRON_RUN_AS_NODE = "1"
-        try {
-            $proc = [System.Diagnostics.Process]::Start($psi)
-            $outTask = $proc.StandardOutput.ReadToEndAsync()
-            $proc.StandardInput.Write($raw)
-            $proc.StandardInput.Close()
-            if (-not $proc.WaitForExit(20000)) { $proc.Kill(); throw '解密超时' }
-            $reply = $outTask.GetAwaiter().GetResult() | ConvertFrom-Json
-        } finally {
-            Remove-Item Env:\ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-        }
-    } finally {
-        Remove-Item -LiteralPath $jsFile -Force -ErrorAction SilentlyContinue
-    }
-    if (-not $reply.ok) { throw ('解密失败：' + $reply.error) }
-
-    # 4. 清洗并校验
-    $vals = @{}
-    foreach ($pair in @(@('access_token', $reply.at), @('refresh_token', $reply.rt))) {
-        $name = $pair[0]; $v = ([string]$pair[1]).Trim()
-        for ($i = 0; $i -lt 2; $i++) {
-            try { $d = ConvertFrom-Json -InputObject $v -ErrorAction Stop; if ($d -isnot [string]) { break }; $v = $d.Trim() } catch { break }
-        }
-        if (-not $v -or $v -cnotmatch '^[A-Za-z0-9._~+/-]+=*$') { throw "$name 为空或格式异常" }
-        $vals[$name] = $v
-    }
-
-    # 5. 按手机号归档输出 JSON（refresh_token 在前，access_token 在后）
-    $node = [ordered]@{
-        refresh_token = $vals['refresh_token']
-        access_token  = $vals['access_token']
-    }
-    $accounts = [ordered]@{}
-    $accounts[$phone] = $node
-    $json = $accounts | ConvertTo-Json -Depth 4
-    Write-Output $json
-    try {
-        Set-Clipboard -Value $json -ErrorAction Stop
-        Write-Host '已复制 JSON 到剪贴板' -ForegroundColor Green
-    } catch {
-        Write-Host '自动复制失败，请手动复制上面的输出' -ForegroundColor Yellow
-    }
-} catch {
-    Write-Host ('提取失败：' + $_.Exception.Message) -ForegroundColor Red
-}
-
-```
-
-</details>
-
-JSON 输出示例：
+在本机登录待添加或更新的账号，运行第 2 步命令并选择模式 2。将新账号对象合并到私有仓库的 JSON；若手机号已存在，替换该手机号下的 AT、RT，并删除旧的 `expires` 字段。不要覆盖其他账号。
 
 ```json
 {
-  "你的手机号": {
-    "refresh_token": "你的 RT",
-    "access_token": "你的 AT"
-  }
-}
-```
-
-> 编辑多账号文件时，只添加或替换对应手机号节点，保留其他账号。`updated` 由签到脚本刷新成功后维护。
->
-> 找不到认证文件时，请先确认桌面端已登录。`KEY_MISMATCH` 表示客户端与凭据不匹配；`RUNTIME_UNAVAILABLE` 或 `DECRYPT_FAILED` 时需检查客户端路径、版本及格式支持。反馈错误时不要公开真实 Token。
-
-### 3. 把 Token 放进 GitHub Secret
-
-进入自己刚创建的私有仓库：
-
-```text
-Settings
-→ Secrets and variables
-→ Actions
-→ New repository secret
-```
-
-填写：
-
-```text
-Name: WORKBUDDY_REFRESH_TOKEN
-Secret: 手机号:AT:RT
-```
-
-运行第 2 步“首次配置”中的 macOS 或 Windows 命令，复制输出的完整一行；多个账号每行一个：
-
-```text
-手机号1:AT1:RT1
-手机号2:AT2:RT2
-```
-
-第 2 步“后续维护”输出的 JSON 用于编辑 `wb_refresh_tokens.json`，与首次配置命令相互独立，不需要改动 `daily.py`。
-
-需要微信通知时，可以再添加一个可选 Secret：
-
-```text
-Name: PUSHPLUS_TOKEN
-Secret: 你的 PushPlus Token
-```
-
-### 4. 允许 Actions 保存新 Token
-
-依次进入：
-
-```text
-Settings
-→ Actions
-→ General
-→ Workflow permissions
-```
-
-选择 `Read and write permissions`，然后点击 `Save`。
-
-### 5. 点一下，让它跑起来
-
-打开仓库的 `Actions` 页面：
-
-```text
-Daily
-→ Run workflow
-→ Run workflow
-```
-
-看到绿色对勾就说明部署成功 🎉
-
-之后它会按照设定时间自动运行，你不需要重复添加 Token，也不需要保持电脑开机。
-
-## 🔄 Token 为什么不用天天换
-
-第一次运行时，工作流会从 `WORKBUDDY_REFRESH_TOKEN` 读取账号信息。
-
-运行成功后，它会：
-
-```text
-读取初始 Token
-→ 自动刷新
-→ 生成 wb_refresh_tokens.json
-→ 保存最新 Token
-→ 下次继续使用
-```
-
-所以正常情况下环境变量只需要配置一次。首次成功运行后，工作流会优先读取私有仓库中的 `wb_refresh_tokens.json`，并持续更新它。
-
-### 后续添加或更换账号：直接生成 JSON
-
-完成首次环境变量配置并成功运行后，后续不需要再修改 `WORKBUDDY_REFRESH_TOKEN`。登录需要添加或更新的 WorkBuddy 桌面账号，重新运行第 2 步对应的 macOS 或 Windows 命令；终端会直接输出可复制的完整 JSON。
-
-从终端输出开头的 `{` 到结尾的 `}` 全部复制，然后在私有仓库中编辑 `wb_refresh_tokens.json`。
-
-单账号模板：
-
-```json
-{
-  "手机号1": {
-    "refresh_token": "RT1",
-    "access_token": "AT1"
-  }
-}
-```
-
-多账号模板：
-
-```json
-{
-  "手机号1": {
-    "refresh_token": "RT1",
-    "access_token": "AT1"
+  "13800138000": {
+    "access_token": "dt-example-at",
+    "refresh_token": "drt-example-rt"
   },
-  "手机号2": {
-    "refresh_token": "RT2",
-    "access_token": "AT2"
+  "13900139000": {
+    "access_token": "dt-example-at-2",
+    "refresh_token": "drt-example-rt-2"
   }
 }
 ```
 
-> [!IMPORTANT]
-> 多个账号必须写在同一个 JSON 最外层对象中。除最后一个账号外，每个账号结束的 `}` 后都要加英文逗号 `,`。不要把两个带外层 `{}` 的完整 JSON 直接首尾拼接。
+脚本刷新 AT 后会写入 `expires`（Unix 秒），如服务端返回新 RT 则同时更新；若未返回新 RT，则保留原 RT。每次续期后立刻提交 JSON，减少后续签到失败导致凭证状态丢失的风险。
 
-添加新账号时保留原有节点并插入新节点；更新同一账号时，只替换对应手机号节点。提交后手动运行一次 `Daily` 验证，日志应显示正确的账号数量。
-
-可参考仓库中的 [`wb_refresh_tokens.example.jsonc`](wb_refresh_tokens.example.jsonc)。它带有说明注释，仅供阅读；实际运行的 `wb_refresh_tokens.json` 必须保持标准 JSON，不能包含 `//` 或 `#` 注释。
-
-## 📁 仓库里有什么
+## 项目结构
 
 ```text
-.github/workflows/daily.yml  GitHub Actions 工作流
-daily.py                     主程序
-requirements.txt             Python 依赖
-wb_refresh_tokens.example.jsonc  多账号填写示例（带注释，不参与运行）
-LICENSE                      开源许可证
+.github/workflows/qoder-cn.yml  GitHub Actions 云端运行
+qoder_daily.py                  Qoder CN 签到及续期主程序
+qoder_refresh_tokens.json       私有仓库运行时生成（不要公开）
+README.md                       配置教程
+LICENSE                         开源许可证
 ```
 
-## 🔐 请认真看这几条
+## 安全说明
 
-- 从模板创建的运行仓库必须保持 `Private`
-- 不要公开手机号、AT、RT 或 `wb_refresh_tokens.json`
-- 真实 Token 只能放在私有仓库的 `wb_refresh_tokens.json`，不要写进 README、脚本或工作流文件
-- 不要让多个仓库同时运行同一个账号，否则 Token 可能互相覆盖
-- 更换仓库前，先停用旧仓库的 Actions
+- 仅用于自己的账号；手机号只用于区分 JSON 中的账号。
+- RT 可以用于获取新的 AT。由于本项目按私有仓库明文 JSON 方案保存，所有有仓库读取权限的人都可能访问凭证及历史版本；若意外公开应立即撤销并重新登录。
+- 不保证 RT 永久有效；收到认证失败时应重新登录并替换 JSON 中对应账号的 Token。
+- 本项目参考 [TraeWorkAssistant](https://github.com/smart-open/TraeWorkAssistant) 和 [Qoder 平台研究文档](https://github.com/NextAgentX/qoder-trae-workbuddy-switch/blob/main/docs/specs/QODER-PLATFORM.md)，不属于 Qoder 官方项目。
 
-## ❓ 常见问题
+## License
 
-<details>
-<summary><strong>为什么有些桌面任务没有执行？</strong></summary>
-
-GitHub Actions 使用 Linux。只能在 Windows 桌面端完成的任务会自动跳过，其他云端任务仍会正常运行。
-
-</details>
-
-<details>
-<summary><strong>为什么提示找不到认证文件？</strong></summary>
-
-请先登录 WorkBuddy 桌面端并进入主界面，然后重新运行获取 Token 的命令。
-
-</details>
-
-<details>
-<summary><strong>以后还需要重新添加 Token 吗？</strong></summary>
-
-通常不需要。工作流会自动刷新并保存最新 Token；只有认证彻底失效时才需要重新获取。
-
-</details>
-
-## 📄 许可证
-
-本项目采用 [MIT License](LICENSE)。
-
-如果这个项目帮你省下了一点时间，欢迎点个 ⭐。
+MIT
