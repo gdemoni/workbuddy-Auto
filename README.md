@@ -25,6 +25,11 @@
 GitHub Actions 默认在北京时间每天 **07:00、12:00 和 23:30** 自动运行。
 
 
+## ⚙️ 执行原理
+
+<details>
+<summary><strong>⚙️ 云端执行与任务运行原理（点击展开）</strong></summary>
+
 ### 核心执行流程
 
 本项目采用 **GitHub Actions + Python + HTTP API** 的架构。默认免对话模式不需要在云端安装或启动 WorkBuddy 桌面客户端。
@@ -71,6 +76,9 @@ flowchart TD
 </details>
 
 ## 🚀 五分钟部署
+
+<details>
+<summary><strong>📖 配置教程（点击展开）</strong></summary>
 
 ### 1. 用模板创建自己的仓库
 
@@ -821,7 +829,12 @@ Daily
 
 之后它会按照设定时间自动运行，你不需要重复添加 Token，也不需要保持电脑开机。
 
+</details>
+
 ## 🔄 Token 为什么不用天天换
+
+<details>
+<summary><strong>🔄 Token 自动续期与多账号维护（点击展开）</strong></summary>
 
 第一次运行时，工作流会从 `WORKBUDDY_REFRESH_TOKEN` 读取账号信息。
 
@@ -875,6 +888,8 @@ Daily
 添加新账号时保留原有节点并插入新节点；更新同一账号时，只替换对应手机号节点。提交后手动运行一次 `Daily` 验证，日志应显示正确的账号数量。
 
 可参考仓库中的 [`wb_refresh_tokens.example.jsonc`](wb_refresh_tokens.example.jsonc)。它带有说明注释，仅供阅读；实际运行的 `wb_refresh_tokens.json` 必须保持标准 JSON，不能包含 `//` 或 `#` 注释。
+
+</details>
 
 ## 📁 仓库里有什么
 
