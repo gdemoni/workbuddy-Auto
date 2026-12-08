@@ -1,13 +1,10 @@
-import hashlib
 import json
 import os
 import re
 import sys
 import time
-import base64
 import subprocess
 from pathlib import Path
-from cryptography.fernet import Fernet, InvalidToken
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
@@ -51,7 +48,7 @@ def payload(obj):
 class StateError(Exception):
     pass
 
-STATE = Path("qoder_oauth_state.enc")
+STATE = Path("qoder_refresh_tokens.json")
 
 def expiry(reply, fields, max_seconds, fallback=None):
     for field in fields:
@@ -88,40 +85,56 @@ def refresh(account, persist):
 def git(*args):
     result = subprocess.run(["git", *args], capture_output=True)
     if result.returncode:
-        raise StateError("Unable to persist encrypted OAuth state; check repository write permissions.")
+        raise StateError("Unable to persist OAuth state; check repository write permissions.")
 
-def persist_state(cipher, state):
-    STATE.write_bytes(cipher.encrypt(json.dumps(state, separators=(",", ":")).encode()))
-    git("add", "--", str(STATE))
+def persist_state(state):
+    data = json.dumps(state, indent=2, ensure_ascii=False) + "\n"
+    if STATE.exists() and STATE.read_text(encoding="utf-8") == data:
+        return
+    temp = STATE.with_suffix(".tmp")
+    temp.write_text(data, encoding="utf-8")
+    temp.chmod(0o600)
+    temp.replace(STATE)
+    git("add", "-f", "--", str(STATE))
+    diff = subprocess.run(["git", "diff", "--cached", "--quiet"], capture_output=True)
+    if diff.returncode == 0:
+        return
+    if diff.returncode != 1:
+        raise StateError("Unable to inspect state changes.")
     git("commit", "-m", "chore: update Qoder token state [skip ci]")
     git("push", "origin", "HEAD:refs/heads/" + os.environ["GITHUB_REF_NAME"])
 
-def load_accounts(cipher):
-    seeds = {}
+def validate_accounts(state):
+    if not isinstance(state, dict) or not state:
+        raise StateError("Token JSON must contain at least one account.")
+    for phone, account in state.items():
+        if not re.fullmatch(r"\+?[0-9]{5,20}", phone) or not isinstance(account, dict):
+            raise StateError("Invalid phone or token record.")
+        at, rt = account.get("access_token"), account.get("refresh_token")
+        if not isinstance(at, str) or not at.startswith("dt-") or not isinstance(rt, str) or not rt.startswith("drt-") or any(c.isspace() for c in at+rt):
+            raise StateError("Invalid device OAuth AT/RT format.")
+        if not isinstance(account.get("expires", 0), (int, float)):
+            raise StateError("Invalid access token expiry.")
+    return state
+
+def load_accounts():
+    if STATE.exists():
+        try:
+            return validate_accounts(json.loads(STATE.read_text(encoding="utf-8")))
+        except (ValueError, OSError):
+            raise StateError("Invalid token JSON; refusing to fall back to old secret.") from None
+    state = {}
     for line in os.environ.get("QODER_REFRESH_TOKEN", "").splitlines():
         if not line.strip():
             continue
         parts = line.strip().split(":")
         if len(parts) != 3:
-            raise StateError("Expected alias:AT:RT per line.")
-        alias, at, rt = parts
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", alias) or alias in seeds or not at.startswith("dt-") or not rt or any(c.isspace() for c in at+rt):
-            raise StateError("Invalid or duplicate OAuth account.")
-        seeds[alias] = {"access_token": at, "refresh_token": rt, "expires": 0, "seed": hashlib.sha256((at+":"+rt).encode()).hexdigest()}
-    if not seeds:
-        raise StateError("Configure QODER_REFRESH_TOKEN first.")
-    old = {}
-    if STATE.exists():
-        try:
-            old = json.loads(cipher.decrypt(STATE.read_bytes()))
-            if not isinstance(old, dict):
-                raise ValueError()
-        except (InvalidToken, ValueError, OSError):
-            raise StateError("Cannot decrypt saved state; refusing to use stale credentials.") from None
-    for alias, seed in seeds.items():
-        if alias in old and old[alias].get("seed") == seed["seed"]:
-            seeds[alias] = old[alias]
-    return seeds
+            raise StateError("Expected phone:AT:RT per line.")
+        phone, at, rt = parts
+        if phone in state:
+            raise StateError("Duplicate phone number.")
+        state[phone] = {"access_token": at, "refresh_token": rt}
+    return validate_accounts(state)
 
 def campaigns(token):
     reply = payload(request("GET", "/sash/api/v1/me/campaigns", token))
@@ -132,7 +145,7 @@ def campaigns(token):
     return reply
 
 def run_account(account, persist):
-    refreshed = account["expires"] <= time.time() + 7*3600
+    refreshed = account.get("expires", 0) <= time.time() + 7*3600
     if refreshed:
         refresh(account, persist)
     token = account["access_token"]
@@ -183,21 +196,17 @@ def run_account(account, persist):
     return failed == 0
 
 def main():
-    try:
-        key = bytes.fromhex(os.environ.get("QODER_STATE_KEY", ""))
-        if len(key) != 32:
-            raise ValueError()
-        cipher = Fernet(base64.urlsafe_b64encode(key))
-    except ValueError:
-        print("Configure QODER_STATE_KEY as 64 random hex characters.")
+    if os.environ.get("QODER_PRIVATE_REPO") != "true":
+        print("For credential safety, run only in a private GitHub repository.")
         return 1
     try:
-        state = load_accounts(cipher)
+        state = load_accounts()
         git("config", "user.name", "github-actions[bot]")
         git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
-        persist = lambda: persist_state(cipher, state)
-        # Verify storage before consuming any refresh token.
+        persist = lambda: persist_state(state)
         git("push", "--dry-run", "origin", "HEAD:refs/heads/" + os.environ["GITHUB_REF_NAME"])
+        if not STATE.exists():
+            persist()
         failures = 0
         for index, account in enumerate(state.values(), 1):
             print("::add-mask::" + account["access_token"])
