@@ -27,10 +27,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - name: Install dependencies
-        run: python -m pip install 'cryptography>=42'
       - name: Run daily task
         env:
           QODER_REFRESH_TOKEN: ${{ secrets.QODER_REFRESH_TOKEN }}
-          QODER_STATE_KEY: ${{ secrets.QODER_STATE_KEY }}
+          QODER_PRIVATE_REPO: ${{ github.event.repository.private }}
         run: python qoder_daily.py
