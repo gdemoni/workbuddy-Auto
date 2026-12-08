@@ -40,12 +40,10 @@ import re
 import subprocess
 from pathlib import Path
 
-with open("/dev/tty", "r+") as tty:
-    tty.write("请输入当前账号手机号：")
-    tty.flush()
+with open("/dev/tty", "r") as tty, open("/dev/tty", "w") as out:
+    print("请输入当前账号手机号：", end="", file=out, flush=True)
     phone = tty.readline().strip()
-    tty.write("输出格式（1=首次配置，2=JSON）：")
-    tty.flush()
+    print("输出格式（1=首次配置，2=JSON）：", end="", file=out, flush=True)
     mode = tty.readline().strip()
 
 if not re.fullmatch(r"\+?[0-9]{5,20}", phone) or mode not in ("1", "2"):
