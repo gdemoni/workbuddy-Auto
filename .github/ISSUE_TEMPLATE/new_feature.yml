@@ -1,0 +1,49 @@
+name: 新功能建议
+description: 提出功能需求、体验优化或改进方案
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: 感谢你的建议！请优先说明真实需求和使用场景。
+  - type: checkboxes
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已阅读 README 并确认没有重复的功能建议。
+          required: true
+        - label: 我已移除所有敏感信息。
+          required: true
+  - type: dropdown
+    attributes:
+      label: 涉及范围
+      multiple: true
+      options:
+        - 签到与任务
+        - 账号与配置
+        - GitHub Actions
+        - 消息通知
+        - 平台兼容性
+        - 文档与使用体验
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 需求背景
+      description: 当前遇到了什么限制或不便？
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 期望功能
+      description: 请说明希望实现的行为及预期效果。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 建议方案
+      description: 如有实现思路、替代方案或兼容性考虑，请在此描述。
+  - type: textarea
+    attributes:
+      label: 补充信息
+      description: 可提供相关资料、示例或截图。

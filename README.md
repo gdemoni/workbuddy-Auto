@@ -939,3 +939,30 @@ GitHub Actions 使用 Linux。只能在 Windows 桌面端完成的任务会自�
 本项目采用 [MIT License](LICENSE)。
 
 如果这个项目帮你省下了一点时间，欢迎点个 ⭐。
+
+
+## 🤝 欢迎贡献
+
+欢迎通过 Issue 和 Pull Request 参与项目维护与改进。
+
+- [问题反馈（Question）](https://github.com/gdemoni/workbuddy-Auto/issues/new?template=question.yml)：报告异常、兼容性问题或使用疑问。
+- [新功能建议（New Feature）](https://github.com/gdemoni/workbuddy-Auto/issues/new?template=new_feature.yml)：提出功能需求或优化建议。
+- [Pull Request 模板](.github/pull_request_template.md)：提交代码时请说明问题、改动及验证结果，并关联对应 Issue。
+
+### 贡献流程
+
+1. Fork 本项目到自己的 GitHub 账号。
+2. 创建功能分支：`git checkout -b feature/your-feature`。
+3. 提交修改：`git add .`，然后执行 `git commit -m "feat: describe your change"`。
+4. 推送分支：`git push origin feature/your-feature`。
+5. 提交 Pull Request，并填写关联 Issue（如 `Closes #15`）。
+
+### 提交前请注意
+
+- 每个 PR 尽量聚焦一个主题；大型重构、依赖更新及工作流变更建议拆分提交。
+- 若修改默认行为、配置格式或兼容性，请说明影响范围、迁移步骤及回滚方案。
+- 新功能与缺陷修复应提供相应测试；涉及用户可见变化时同步更新文档。
+- 请勿提交真实账号、Token、Cookie、密码、认证文件或未脱敏的日志。
+- 安全相关问题请通过 GitHub 私密渠道或联系维护者反馈，不要在公开 Issue 中披露敏感细节。
+
+贡献前请先查看 [现有 Issues](https://github.com/gdemoni/workbuddy-Auto/issues) 和 [Pull Requests](https://github.com/gdemoni/workbuddy-Auto/pulls)，避免重复工作。
