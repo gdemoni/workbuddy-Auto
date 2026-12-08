@@ -1,0 +1,159 @@
+# Qoder CN cloud check-in (PAT mode).
+# Deploy on the default branch of a PRIVATE repository.
+# Settings > Secrets and variables > Actions: QODER_PAT (one pt- PAT per line).
+# The PAT is exchanged for a short-lived Job Token each run; no tokens are written to Git.
+# Based on the public protocol research in smart-open/TraeWorkAssistant
+# src-tauri/src/tasks/qoder_common.rs and qoder_checkin.rs (MIT).
+# This experimental integration does not bypass account eligibility or risk controls.
+name: Qoder CN Daily
+on:
+  schedule:
+    - cron: '15 2 * * *' # 10:15 China Standard Time
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qoder-cn-daily
+  cancel-in-progress: false
+jobs:
+  checkin:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      QODER_PAT: ${{ secrets.QODER_PAT }}
+    steps:
+      - name: Exchange PAT and claim eligible campaigns
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import sys
+          import time
+          import uuid
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          
+          BASE = "https://openapi.qoder.com.cn"
+          
+          class ApiError(Exception):
+              pass
+          
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          
+          opener = build_opener(NoRedirect())
+          
+          def request(method, path, token, body=None):
+              headers = {
+                  "Authorization": "Bearer " + token,
+                  "Cosy-ClientType": "10",
+                  "User-Agent": "Qoder",
+                  "Content-Type": "application/json",
+              }
+              data = None if body is None else (
+                  body if isinstance(body, bytes) else json.dumps(body).encode()
+              )
+              try:
+                  with opener.open(Request(BASE + path, data=data, headers=headers, method=method), timeout=30) as response:
+                      return json.load(response)
+              except HTTPError as exc:
+                  raise ApiError(f"HTTP {exc.code}") from None
+              except (URLError, TimeoutError, OSError):
+                  raise ApiError("network error") from None
+              except (ValueError, UnicodeError):
+                  raise ApiError("invalid JSON response") from None
+          
+          def payload(obj):
+              if isinstance(obj, dict) and isinstance(obj.get("data"), (dict, list)):
+                  return obj["data"]
+              return obj
+          
+          def exchange(pat):
+              # Use a stable client identifier; do not send synthetic device fingerprints.
+              client_id = str(uuid.UUID(bytes=hashlib.sha256(("qoder-job-client:" + pat).encode()).digest()[:16]))
+              reply = payload(request("POST", "/api/v1/me/jobToken", pat, {"clientId": client_id}))
+              if not isinstance(reply, dict):
+                  raise ApiError("unexpected Job Token response")
+              token = next((reply[k] for k in ("accessToken", "access_token", "token", "jobToken", "job_token")
+                            if isinstance(reply.get(k), str) and reply[k].startswith("jt-")), None)
+              if not token:
+                  raise ApiError("missing Job Token")
+              print("::add-mask::" + token)
+              return token
+          
+          def campaigns(token):
+              reply = payload(request("GET", "/sash/api/v1/me/campaigns", token))
+              if isinstance(reply, dict):
+                  reply = reply.get("campaigns")
+              if not isinstance(reply, list):
+                  raise ApiError("unexpected campaign response")
+              return reply
+          
+          def run_account(pat):
+              token = exchange(pat)
+              available = campaigns(token)
+              claimed = already = failed = 0
+              ids = set()
+              for item in available:
+                  if not isinstance(item, dict):
+                      continue
+                  status = str(item.get("claimStatus", item.get("claim_status", ""))).upper()
+                  if status != "CLAIMABLE":
+                      continue
+                  cid = item.get("campaignId", item.get("campaign_id"))
+                  if not isinstance(cid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", cid):
+                      failed += 1
+                      print("Invalid campaign identifier; skipped.")
+                      continue
+                  if cid in ids:
+                      continue
+                  ids.add(cid)
+                  try:
+                      reply = payload(request("POST", f"/sash/api/v1/me/campaigns/{cid}/claim", token, b""))
+                      if not isinstance(reply, dict):
+                          raise ApiError("unexpected claim response")
+                      if reply.get("replayed") is True:
+                          already += 1
+                      elif str(reply.get("status", "")).upper() == "CLAIMED":
+                          claimed += 1
+                      else:
+                          raise ApiError("claim not confirmed by server")
+                  except ApiError as exc:
+                      failed += 1
+                      print(f"Claim failed: {exc}")
+                      # Never bypass authentication, eligibility, or rate-limit decisions.
+                      if str(exc) in {"HTTP 401", "HTTP 403", "HTTP 429"}:
+                          break
+                  time.sleep(1)
+              if not ids and not failed:
+                  print("No claimable campaigns; nothing submitted. Check eligibility if unexpected.")
+              print(f"Claimed: {claimed}; already: {already}; failed: {failed}; listed: {len(available)}")
+              return failed == 0
+          
+          def main():
+              pats = list(dict.fromkeys(line.strip() for line in os.environ.get("QODER_PAT", "").splitlines() if line.strip()))
+              if not pats:
+                  print("Configure QODER_PAT in the private repository Actions secrets (one PAT per line).")
+                  return 1
+              if any(not p.startswith("pt-") or any(c.isspace() for c in p) for p in pats):
+                  print("Invalid PAT format; expected one pt- token per line.")
+                  return 1
+              failures = 0
+              for index, pat in enumerate(pats, start=1):
+                  print("::add-mask::" + pat)
+                  print(f"Account {index}/{len(pats)}")
+                  try:
+                      failures += not run_account(pat)
+                  except ApiError as exc:
+                      print(f"Account failed: {exc}")
+                      failures += 1
+              print(f"Accounts: {len(pats)}; failed: {failures}")
+              return int(failures > 0)
+          
+          sys.exit(main())
+          PY
