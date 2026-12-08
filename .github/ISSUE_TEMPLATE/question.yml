@@ -1,0 +1,62 @@
+name: 问题反馈
+description: 反馈运行异常、兼容性问题或使用疑问
+title: "[Question] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请提供可复现的信息，并对敏感信息脱敏。
+  - type: checkboxes
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已阅读 README 并搜索现有 Issues。
+          required: true
+        - label: 我已移除账号、Token、Cookie 等敏感信息。
+          required: true
+  - type: dropdown
+    attributes:
+      label: 系统环境
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - 其他或不适用
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: 运行方式
+      options:
+        - GitHub Actions
+        - 本地运行
+        - 其他
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: 项目及客户端版本
+      placeholder: 分支、Commit SHA、客户端版本
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 问题描述
+      description: 请说明实际表现、预期行为和影响范围。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 复现步骤
+      description: 请按顺序描述操作步骤。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 日志或截图
+      description: 请提供脱敏后的关键日志；如无日志请说明。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 补充信息
