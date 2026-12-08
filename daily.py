@@ -78,6 +78,11 @@
 """
 import sys, os, json, time, uuid, base64, glob, glob as _glob, shutil, subprocess, threading, queue
 import requests
+import argparse
+import tempfile
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
+import credit_runtime
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -198,6 +203,24 @@ def _parse_env_tokens(raw):
     return items
 
 
+def save_refresh_store(store):
+    # A rotated token must reach disk before the next account/task can fail.
+    with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(REFRESH_STORE), delete=False, encoding="utf-8") as stream:
+        pending = stream.name
+        try:
+            json.dump(store, stream, ensure_ascii=False, indent=1)
+            stream.flush()
+            os.fsync(stream.fileno())
+        except BaseException:
+            os.unlink(pending)
+            raise
+    try:
+        os.replace(pending, REFRESH_STORE)
+    finally:
+        if os.path.exists(pending):
+            os.unlink(pending)
+
+
 def _bootstrap_store():
     """自举：json不存在时从环境变量 WORKBUDDY_REFRESH_TOKEN 生成（唯一变量）"""
     if os.path.exists(REFRESH_STORE):
@@ -213,11 +236,8 @@ def _bootstrap_store():
         key = user or (jwt_user(at) if at else "acct-%d" % (len(store) + 1))
         store[key] = {"refresh_token": rt, "access_token": at}
     if store:
-        json.dump(store, open(REFRESH_STORE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        save_refresh_store(store)
         print("📝 已自动生成 wb_refresh_tokens.json（%d 个账号）" % len(store))
-
-
-_bootstrap_store()
 
 
 def jwt_user(tok):
@@ -246,7 +266,8 @@ def refresh_all(verbose=True):
     store = {}
     if os.path.exists(REFRESH_STORE):
         try:
-            store = json.load(open(REFRESH_STORE, encoding="utf-8"))
+            with open(REFRESH_STORE, encoding="utf-8") as stream:
+                store = json.load(stream)
         except Exception:
             store = {}
     updated = {}
@@ -265,6 +286,7 @@ def refresh_all(verbose=True):
                 user = real_user
             store[user] = {"refresh_token": nrt, "access_token": at,
                            "updated": time.strftime("%Y-%m-%d %H:%M")}
+            save_refresh_store(store)
             updated[user] = at
             if verbose:
                 print("   🔄 %s token已续期" % user)
@@ -272,7 +294,7 @@ def refresh_all(verbose=True):
             print("   ⚠️ %s 续期失败: %s" % (user, nrt))
         time.sleep(1)
     if updated:
-        json.dump(store, open(REFRESH_STORE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        save_refresh_store(store)
         _rebuild_token_file(store)
     return updated
 
@@ -310,7 +332,8 @@ def auto_refresh():
     env_rt = os.environ.get("WORKBUDDY_REFRESH_TOKEN", "").strip()
     if env_rt:
         try:
-            store = json.load(open(REFRESH_STORE, encoding="utf-8")) if os.path.exists(REFRESH_STORE) else {}
+            with open(REFRESH_STORE, encoding="utf-8") as stream:
+                store = json.load(stream) if os.path.exists(REFRESH_STORE) else {}
         except Exception:
             store = {}
         existing_rt = {v.get("refresh_token") for v in store.values()}
@@ -324,7 +347,7 @@ def auto_refresh():
                 existing_rt.add(rt)
                 added += 1
         if added:
-            json.dump(store, open(REFRESH_STORE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            save_refresh_store(store)
             print("📝 从 WORKBUDDY_REFRESH_TOKEN 新增 %d 个账号的刷新令牌" % added)
     if not os.path.exists(REFRESH_STORE):
         return
@@ -364,13 +387,14 @@ def auto_refresh():
         if at:
             store[user] = {"refresh_token": nrt, "access_token": at,
                            "updated": time.strftime("%Y-%m-%d %H:%M")}
+            save_refresh_store(store)
             updated[user] = at
             print("   🔄 %s token已自动续期(新有效期90天)" % user)
         else:
             print("   ⚠️ %s 续期失败: %s" % (user, nrt))
         time.sleep(1)
     if updated:
-        json.dump(store, open(REFRESH_STORE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        save_refresh_store(store)
         _rebuild_token_file(store)
 
 
@@ -382,7 +406,8 @@ def load_accounts():
     if not env and os.path.exists(REFRESH_STORE):
         # 回落到续期池：只设 WORKBUDDY_REFRESH_TOKEN 时也能启动
         try:
-            store = json.load(open(REFRESH_STORE, encoding="utf-8"))
+            with open(REFRESH_STORE, encoding="utf-8") as stream:
+                store = json.load(stream)
             env = "\n".join(v.get("access_token", "") for v in store.values() if v.get("access_token"))
         except Exception:
             pass
@@ -393,13 +418,6 @@ def load_accounts():
     print("未找到账号：请设置环境变量 WORKBUDDY_REFRESH_TOKEN（每行 手机号:AT:RT）")
     sys.exit(1)
 
-
-ACCOUNTS = load_accounts()
-ONLY = int(sys.argv[sys.argv.index("--only") + 1]) - 1 if "--only" in sys.argv else None
-if ONLY is not None:
-    ACCOUNTS = [ACCOUNTS[ONLY]]
-QUERY_ONLY = "--query" in sys.argv
-NO_DESKTOP = "--no-desktop" in sys.argv
 
 # ---------- 基础 ----------
 def new_api(tok):
@@ -523,9 +541,9 @@ def queryCredits(s):
         paid = r.get("data", {}).get("IsPaidUser")
         out = []
         for p in pkgs:
-            out.append("余%s/总%s(已用%s %s)" % (p.get("CycleRemainCapacity", "?").rstrip("0").rstrip("."),
-                                               p.get("CycleTotalCapacity", "?"),
-                                               p.get("CycleUsedCapacity", "?").rstrip("0").rstrip("."),
+            out.append("余%s/总%s(已用%s %s)" % (credit_runtime.display(p.get("CycleRemainCapacity")),
+                                               credit_runtime.display(p.get("CycleTotalCapacity")),
+                                               credit_runtime.display(p.get("CycleUsedCapacity")),
                                                p.get("CapacityUnit", "credits")))
         return "; ".join(out) if out else "无套餐数据", paid
     except Exception as e:
@@ -1723,7 +1741,82 @@ def send_notify(title, content):
     return False
 
 
+def run_credit_account(idx, acc, do_desktop=False, query_only=False):
+    def log(message):
+        stamp = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+        print("[%s 北京时间][账号%d] %s" % (stamp, idx, message))
+    return credit_runtime.run_cycle(new_api(acc["access_token"]), idx, log, query_only)
+
+
+def build_credit_summary(reports):
+    lines = ["WorkBuddy 积分自动化报告（仅签到和领奖，不运行旧聊天任务）"]
+    for report in reports:
+        lines.append("账号%d：运行前 %s → 运行后 %s；变化 %s；已确认奖励 %s%s" % (
+            report["account_index"], report["before"]["remaining"], report["after"]["remaining"],
+            report["delta"], report["confirmed_rewards"], "" if report["rewards_complete"] else "（金额未完整确认）"))
+        for op in report["operations"]:
+            lines.append("  %s：%s，积分 %s" % (op["name"], op["status"], op.get("credits", "未知")))
+            for task in op.get("manual", []):
+                lines.append("  新/待适配任务：%s %s" % (task["task_code"], task["title"]))
+    lines.append("余额变化可能包含过期、其他使用及异步到账，不等于脚本收入；未知任务不自动生成或执行代码。")
+    return "\n".join(lines)
+
+
+def main_credits():
+    parser = argparse.ArgumentParser(description="WorkBuddy 免对话签到、领奖和前后余额统计")
+    parser.add_argument("--credit-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--refresh", action="store_true")
+    mode.add_argument("--query", action="store_true")
+    mode.add_argument("--discover-tasks", action="store_true")
+    parser.add_argument("--no-desktop", action="store_true", help="兼容旧工作流；当前模式不会操作桌面")
+    parser.add_argument("--only", type=int)
+    args = parser.parse_args()
+    if args.only is not None and args.only < 1:
+        parser.error("账号编号必须从 1 开始")
+    _bootstrap_store()
+    if args.refresh:
+        refresh_all()
+        return 0
+    accounts = load_accounts()
+    if args.only is not None and args.only > len(accounts):
+        parser.error("账号编号超出范围")
+    indexed = list(enumerate(accounts, 1))
+    if args.only is not None:
+        indexed = [indexed[args.only - 1]]
+    if args.discover_tasks:
+        for index, account in indexed:
+            tasks = credit_runtime.task_list(new_api(account["access_token"]))
+            print(json.dumps({"account_index": index, "tasks": [{"task_code": task["task_code"], "status": task["accept_status"], "title": str(task.get("title", ""))[:120]} for task in tasks]}, ensure_ascii=False))
+        return 0
+    reports = []
+    for position, (index, account) in enumerate(indexed):
+        if position:
+            time.sleep(2)
+        try:
+            reports.append(run_credit_account(index, account, query_only=args.query))
+        except Exception as exc:
+            missing = {"remaining": "未知", "packages": [], "error": type(exc).__name__}
+            reports.append({"account_index": index, "before": missing, "after": missing, "delta": "未知", "confirmed_rewards": "0", "rewards_complete": False, "operations": [{"name": "账号处理", "status": "failed", "credits": "未知"}], "ok": False})
+    summary = build_credit_summary(reports)
+    Path("credit-report.json").write_text(json.dumps(reports, ensure_ascii=False, indent=2), encoding="utf-8")
+    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if step_summary:
+        with open(step_summary, "a", encoding="utf-8") as stream:
+            stream.write("```text\n" + summary.replace("```", "~~~") + "\n```\n")
+    send_notify("WorkBuddy 签到与积分变化报告", summary)
+    return 0 if all(report["ok"] for report in reports) else 1
+
+
 def main():
+    global ACCOUNTS, ONLY, QUERY_ONLY, NO_DESKTOP
+    _bootstrap_store()
+    ACCOUNTS = load_accounts()
+    ONLY = int(sys.argv[sys.argv.index("--only") + 1]) - 1 if "--only" in sys.argv else None
+    if ONLY is not None:
+        ACCOUNTS = [ACCOUNTS[ONLY]]
+    QUERY_ONLY = "--query" in sys.argv
+    NO_DESKTOP = "--no-desktop" in sys.argv
     if "--refresh" in sys.argv:
         print("╔═══════════════════════════════════╗")
         print("║ 🔐 WorkBuddy Token 续期工具       ║")
@@ -1773,4 +1866,6 @@ def main():
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 if __name__ == "__main__":
+    if "--credit-only" in sys.argv:
+        sys.exit(main_credits())
     main()
