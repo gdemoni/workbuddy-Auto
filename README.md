@@ -24,35 +24,6 @@
 
 GitHub Actions 默认在北京时间每天 **07:00、12:00 和 23:30** 自动运行。
 
-### 运行模式与命令
-
-默认工作流执行：
-
-```bash
-python daily.py --credit-only --no-desktop
-```
-
-免对话模式不执行旧聊天、专家、主题、模板、桌面或模拟遥测任务，也不自动使用补签卡、开盲盒。未知待完成任务会进入通知，已下架、过期或锁定的任务跳过。
-
-```bash
-python daily.py --credit-only --query          # 只查询前后余额，不签到或领奖
-python daily.py --credit-only --discover-tasks # 查看官方最新任务列表，不执行任务
-python daily.py --credit-only --only 2         # 只运行第 2 个账号
-python daily.py --credit-only --refresh        # 手动触发账号续期
-```
-
-以上命令启动时会按需维护账号认证状态。首次配置后可由 Actions 按时执行，无须每天手动运行。
-
-原有完整任务模式仍保留兼容：不带 `--credit-only` 时沿用原流程，包括其支持的成长任务、补签和盲盒等操作。部分任务可能涉及对话消耗、设备条件或已变化的活动规则，是否完成及奖励金额以服务端为准。需要恢复原工作流行为时，将运行命令改回 `python daily.py --no-desktop`。
-
-### 如何查看积分结果
-
-日志、Actions 每轮 Summary 和现有 PushPlus 通知中分别展示运行前后余额、余额差以及已确认奖励。`500`、`1000`、`0` 等整数正确保留末尾的零，小数采用 Decimal 计算；余额查询失败显示“未知”并报告失败，奖励金额缺失时不当作零，也不根据奖品名称猜测金额。
-
-余额差可能包含其他设备消耗、积分到期或异步到账，不能直接当成本轮脚本收入。`credit-report.json` 在运行目录生成并被 Git 忽略；账号凭据不写入报告。
-
-<details>
-<summary><strong>⚙️ WorkBuddy 技术原理（点击展开）</strong></summary>
 
 ### 核心执行流程
 
