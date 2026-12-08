@@ -31,6 +31,9 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
+      - name: Offline regression tests
+        run: python -m unittest discover -s tests -v
+
       - name: Run daily task
         id: daily
         env:
@@ -47,7 +50,7 @@ jobs:
             export WORKBUDDY_REFRESH_TOKEN="$DAILY_BOOTSTRAP_TOKEN"
             echo "Initializing token state from repository secret"
           fi
-          python daily.py --no-desktop
+          python daily.py --credit-only --no-desktop
 
       - name: Persist rotated token
         if: ${{ !cancelled() && github.event.repository.private == true && (steps.daily.outcome == 'success' || steps.daily.outcome == 'failure') }}

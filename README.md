@@ -20,6 +20,25 @@
 
 GitHub Actions 默认在北京时间每天 **07:00、12:00 和 23:30** 自动运行。
 
+### 免对话签到与积分统计模式
+
+默认 Actions 现在执行 `python daily.py --credit-only --no-desktop`。此模式保留签到、Buddy 旅行出发/领取、按服务端连登天数兑换、已有免费抽奖次数，以及服务端确认 `completed` 的任务领奖；不调用旧的聊天、专家、主题、模板、桌面或模拟遥测任务，也不自动用补签卡或开盲盒。
+
+每轮读取最新任务列表；已下架任务不会被执行，未知待完成任务进入通知，不根据标题自动生成/执行代码。旧完整任务 CLI 仍保留用于兼容：不带 `--credit-only` 时沿用原流程，不代表旧任务已重新验收有效。此模式与 PR #9 的完整执行器调度方案分开。
+
+日志、运行 Summary、现有 PushPlus 通知中可查看：运行前后余额、余额差、接口明确确认的奖励。`500`/`1000` 等数字不再被错误截断；未知余额和未知奖励不当成零。余额差可能包含其他设备使用、到期失效和异步到账，不等于脚本收入；抽奖没有明确金额字段时不根据奖品名称猜测积分。
+
+```bash
+python daily.py --credit-only --query          # 只查询前后余额
+python daily.py --credit-only --discover-tasks # 只查看当前任务，不签到/领奖
+python daily.py --credit-only --only 2         # 只执行第 2 个账号
+python -m unittest discover -s tests -v
+```
+
+Token 按账号刷新后立即原子保存；Actions 保留已有私有仓库失败后持久化机制。`credit-report.json` 仅在 runner 生成，不提交账号凭据或原始响应。发现命令仍沿用启动时自动续期逻辑。
+
+已做免对话模式的真实账号验收；其结果只覆盖当次实际发生的状态，不代表测试了所有未来任务、首次到账、Windows 桌面流程或平台授权。具体记录见对应 PR。
+
 <details>
 <summary><strong>⚙️ WorkBuddy 技术原理（点击展开）</strong></summary>
 
