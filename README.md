@@ -17,6 +17,9 @@
 
 ## 使用教程
 
+<details>
+<summary><strong>📖 配置教程（点击展开）</strong></summary>
+
 ### 1. 创建私有仓库
 
 从本分支创建一份独立的私有仓库，并将本分支内容设为其默认分支。GitHub Actions 的 schedule 只会在默认分支触发。确认仓库可见性为 Private，并在 Settings → Actions → General 中允许 Read and write permissions。
@@ -28,7 +31,8 @@
 - `1`：首次配置，输出 `手机号:AT:RT`
 - `2`：后续维护，输出标准 JSON
 
-#### 🍎 macOS（新版 Qoder CN 桌面客户端）
+<details>
+<summary><strong>🍎 macOS 获取命令（首次配置 / 后续维护）</strong></summary>
 
 需要 Python 3、系统 OpenSSL。系统钥匙串若弹出访问授权，请确认请求来自自己刚运行的命令。
 
@@ -83,7 +87,10 @@ else:
 PY
 ```
 
-#### 🪟 Windows（新版 Qoder CN 桌面客户端）
+</details>
+
+<details>
+<summary><strong>🪟 Windows 获取命令（首次配置 / 后续维护）</strong></summary>
 
 需要 PowerShell 7.4 或以上（使用当前登录 Windows 用户执行）。
 
@@ -133,6 +140,8 @@ if ($mode -eq "1") {
 }
 ```
 
+</details>
+
 这两段命令面向使用 `auth.v1.dat` 的新版客户端。老版本的存储布局可能不同，遇到格式不支持时请勿尝试将凭证上传给其他人。根据公开项目的存储格式说明编写，尚未在真实 macOS / Windows 客户端验证。
 
 ### 3. 首次配置 GitHub Secret
@@ -175,6 +184,23 @@ if ($mode -eq "1") {
 ```
 
 脚本刷新 AT 后会写入 `expires`（Unix 秒），如服务端返回新 RT 则同时更新；若未返回新 RT，则保留原 RT。每次续期后立刻提交 JSON，减少后续签到失败导致凭证状态丢失的风险。
+
+</details>
+
+## 执行原理
+
+<details>
+<summary><strong>⚙️ 云端签到与 Token 自动续期原理（点击展开）</strong></summary>
+
+1. **首次初始化**：GitHub Actions 读取 `QODER_REFRESH_TOKEN`，按手机号解析 AT 和 RT，并生成 `qoder_refresh_tokens.json`。
+2. **凭证读取**：后续运行优先读取私有仓库中的 JSON，逐个处理账号，不重复使用首次配置的 Secret。
+3. **自动续期**：当 AT 接近过期或认证失败且符合续期条件时，使用 RT 请求新 AT。若服务端返回新 RT，则一并更新；否则保留原 RT。
+4. **每日签到**：使用有效 AT 查询 Qoder CN 活动，仅领取服务端标记为可领取的奖励，不重复提交已经领取的活动。
+5. **状态保存**：续期成功后及时提交最新 JSON，使下一次工作流继续使用更新后的凭证；RT 失效时才需要重新获取并替换对应账号的凭证。
+
+整个签到流程在 GitHub Actions 云端运行，本机仅用于首次或后续获取凭证。实际奖励领取和凭证有效期由服务端决定。
+
+</details>
 
 ## 项目结构
 
