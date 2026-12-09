@@ -902,37 +902,6 @@ wb_refresh_tokens.example.jsonc  多账号填写示例（带注释，不参与�
 LICENSE                      开源许可证
 ```
 
-## 🔐 请认真看这几条
-
-- 从模板创建的运行仓库必须保持 `Private`
-- 不要公开手机号、AT、RT 或 `wb_refresh_tokens.json`
-- 真实 Token 只能放在私有仓库的 `wb_refresh_tokens.json`，不要写进 README、脚本或工作流文件
-- 不要让多个仓库同时运行同一个账号，否则 Token 可能互相覆盖
-- 更换仓库前，先停用旧仓库的 Actions
-
-## ❓ 常见问题
-
-<details>
-<summary><strong>为什么有些桌面任务没有执行？</strong></summary>
-
-默认工作流使用免对话模式，不执行桌面、旧聊天或专家任务。原完整任务模式保留兼容；使用该模式时，依赖 Windows 的流程在 Linux Runner 中会跳过，其他任务仍取决于当前官方规则和账号条件。
-
-</details>
-
-<details>
-<summary><strong>为什么提示找不到认证文件？</strong></summary>
-
-请先登录 WorkBuddy 桌面端并进入主界面，然后重新运行获取 Token 的命令。
-
-</details>
-
-<details>
-<summary><strong>以后还需要重新添加 Token 吗？</strong></summary>
-
-通常不需要。工作流会自动刷新并保存最新 Token；只有认证彻底失效时才需要重新获取。
-
-</details>
-
 ## 📄 许可证
 
 本项目采用 [MIT License](LICENSE)。
@@ -965,3 +934,38 @@ LICENSE                      开源许可证
 - 安全相关问题请通过 GitHub 私密渠道或联系维护者反馈，不要在公开 Issue 中披露敏感细节。
 
 贡献前请先查看 [现有 Issues](https://github.com/gdemoni/workbuddy-Auto/issues) 和 [Pull Requests](https://github.com/gdemoni/workbuddy-Auto/pulls)，避免重复工作。
+
+## 🔐 请认真看这几条
+
+- 从模板创建的运行仓库必须保持 `Private`
+- 不要公开手机号、AT、RT 或 `wb_refresh_tokens.json`
+- 真实 Token 只能放在私有仓库的 `wb_refresh_tokens.json`，不要写进 README、脚本或工作流文件
+- 不要让多个仓库同时运行同一个账号，否则 Token 可能互相覆盖
+- 更换仓库前，先停用旧仓库的 Actions
+
+## ⭐ Star 历史趋势
+
+[![Star History Chart](https://api.star-history.com/svg?repos=gdemoni/workbuddy-Auto&type=Date)](https://www.star-history.com/#gdemoni/workbuddy-Auto&Date)
+
+## ❓ 常见问题
+
+<details>
+<summary><strong>为什么有些桌面任务没有执行？</strong></summary>
+
+默认工作流使用免对话模式，不执行桌面、旧聊天或专家任务。原完整任务模式保留兼容；使用该模式时，依赖 Windows 的流程在 Linux Runner 中会跳过，其他任务仍取决于当前官方规则和账号条件。
+
+</details>
+
+<details>
+<summary><strong>为什么提示找不到认证文件？</strong></summary>
+
+请先登录 WorkBuddy 桌面端并进入主界面，然后重新运行获取 Token 的命令。
+
+</details>
+
+<details>
+<summary><strong>以后还需要重新添加 Token 吗？</strong></summary>
+
+通常不需要。工作流会自动刷新并保存最新 Token；只有认证彻底失效时才需要重新获取。
+
+</details>
