@@ -189,6 +189,14 @@ def campaign_label(item):
     return cid if isinstance(cid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", cid) else "unknown activity"
 
 
+def is_daily_checkin(item):
+    # Only the explicitly named daily 100 Credits activity; never other campaigns.
+    title = re.sub(r"\s+", "", campaign_label(item)).casefold()
+    return title in {"每天领100credits", "每日领100credits",
+                     "每日领取100credits", "每天领取100credits",
+                     "claim100creditsdaily", "get100creditsdaily",
+                     "daily100credits"}
+
 def run_account(account, persist):
     refreshed = account.get("expires", 0) <= time.time() + 7*3600
     if refreshed:
@@ -203,6 +211,10 @@ def run_account(account, persist):
         token = account["access_token"]
         available = campaigns(token)
     claimed = already = failed = 0
+    available = [item for item in available if isinstance(item, dict) and is_daily_checkin(item)]
+    if not available:
+        print("Daily 100 Credits campaign not found; nothing submitted.")
+        return False
     counts = {}
     ids = set()
     for item in available:
@@ -211,6 +223,8 @@ def run_account(account, persist):
         state = campaign_state(item)
         counts[state] = counts.get(state, 0) + 1
         print(f"Activity [{state}]: {campaign_label(item)}")
+        if state == "already_claimed":
+            already += 1
         if state != "claimable":
             continue
         cid = item.get("campaignId", item.get("campaign_id"))
@@ -238,11 +252,11 @@ def run_account(account, persist):
             if str(exc) in {"HTTP 401", "HTTP 403", "HTTP 429"}:
                 break
         time.sleep(1)
-    if not ids and not failed:
+    if not ids and not failed and not already:
         print("No claimable campaigns; nothing submitted. Check eligibility if unexpected.")
     print("Activity states: " + (", ".join(f"{key}={count}" for key, count in sorted(counts.items())) or "none"))
     print(f"Claimed: {claimed}; already: {already}; failed: {failed}; listed: {len(available)}")
-    return failed == 0
+    return failed == 0 and (claimed + already > 0)
 
 def main():
     if os.environ.get("QODER_PRIVATE_REPO") != "true":
