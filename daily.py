@@ -171,14 +171,20 @@ def checkin(account, accounts):
     return "签到成功"
 
 def configure():
-    print("请准备自己的合法 Trae CN OAuth 凭证及真实设备号。")
+    from local_auth import select_device, CheckinError as LocalAuthError
+    print("请准备自己的合法 Trae CN OAuth 凭证；设备号将自动检测。")
     accounts = []
     while True:
         source = int(input("客户端（1=TRAE CN，2=SOLO CN）：").strip())
+        if source not in CLIENTS:
+            raise CheckinError("客户端类型无效")
+        try:
+            device, _ = select_device({a["deviceId"] for a in accounts}, source)
+        except LocalAuthError as error:
+            raise CheckinError(str(error)) from None
         at = getpass.getpass("Access Token: ").strip()
         rt = getpass.getpass("Refresh Token: ").strip()
         uid = uid_from(at) or input("账号 UID: ").strip()
-        device = input("真实 Aha Device ID: ").strip()
         accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
                          "deviceId": device, "req_source": source})
         if input("继续添加账号？[y/N] ").strip().lower() != "y":
