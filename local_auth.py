@@ -44,29 +44,44 @@ def devices():
             except (OSError, ValueError):
                 continue
             machine = doc.get("telemetry.machineId") or doc.get("machineId") or ""
-            for key in doc:
+            for key, value in doc.items():
                 match = DEVICE_PATTERN.fullmatch(key)
                 if match:
-                    result[match.group(1)] = (app.name, machine if isinstance(machine, str) else "")
+                    device = match.group(1)
+                elif key.rstrip(":") == "iCubeAuthInfo://icube-dc":
+                    device = str(value).strip()
+                    if not re.fullmatch(r"[0-9]{12,20}", device):
+                        continue
+                else:
+                    continue
+                result[device] = (app.name, machine if isinstance(machine, str) else "")
     return result
 
-def select_device(used):
-    found = {k: v for k, v in devices().items() if k not in used}
-    if found:
-        options = list(found)
-        for i, key in enumerate(options, 1):
-            print(f"{i}. {found[key][0]} / ...{key[-4:]}")
-        choice = input("选择真实设备序号（回车手动输入）：").strip()
-        if choice:
-            index = int(choice) - 1
-            if not 0 <= index < len(options):
-                raise CheckinError("设备序号无效")
-            key = options[index]
-            return key, found[key][1]
-    device = input("请输入客户端真实 Aha 设备号：").strip()
-    if not re.fullmatch(r"[0-9]{12,20}", device) or device in used:
-        raise CheckinError("设备号无效或重复")
-    return device, found.get(device, ("", ""))[1]
+def select_device(used, source=None):
+    found = {key: info for key, info in devices().items() if key not in used}
+    if not found:
+        raise CheckinError("没有检测到可用的真实 Aha 设备号。请先在本机 Trae 客户端正常登录，确认设备已注册，然后重试。")
+    # Prefer known matching product directories if there are multiple clients.
+    if source is not None:
+        preferred = {key: info for key, info in found.items()
+                     if ("solo" in info[0].lower() or "traework" in info[0].lower()) == (source == 2)}
+        if preferred:
+            found = preferred
+    options = sorted(found)
+    if len(options) == 1:
+        key = options[0]
+        print(f"已自动识别真实设备：{found[key][0]} / ...{key[-4:]}")
+        return key, found[key][1]
+    for i, key in enumerate(options, 1):
+        print(f"{i}. {found[key][0]} / ...{key[-4:]}")
+    try:
+        index = int(input("检测到多个真实设备，请选择对应设备序号：").strip()) - 1
+    except ValueError:
+        raise CheckinError("设备序号无效") from None
+    if not 0 <= index < len(options):
+        raise CheckinError("设备序号无效")
+    key = options[index]
+    return key, found[key][1]
 
 def parse_callback(query):
     args = parse_qs(query)
@@ -169,7 +184,7 @@ def main():
         source = int(input("1=TRAE CN, 2=SOLO CN：").strip())
         if source not in CLIENTS:
             raise CheckinError("客户端类型无效")
-        device, machine = select_device({a["deviceId"] for a in accounts})
+        device, machine = select_device({a["deviceId"] for a in accounts}, source)
         account = authorize(source, device, machine)
         validate(accounts + [account])
         accounts.append(account)
@@ -184,6 +199,9 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\n已取消")
         raise SystemExit(130)
-    except (CheckinError, OSError, ValueError):
-        print("配置失败：请检查客户端类型、真实设备号、授权回调及本机 18080 端口。")
+    except CheckinError as error:
+        print("配置失败：" + str(error))
+        raise SystemExit(1)
+    except (OSError, ValueError):
+        print("配置失败：请检查客户端类型、授权回调及本机 18080 端口。")
         raise SystemExit(1)
