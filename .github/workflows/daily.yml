@@ -1,67 +1,27 @@
-name: Daily
-
+name: Trae CN Daily
 on:
   workflow_dispatch:
   schedule:
-    # UTC: Beijing 07:00, 12:00, and 23:30
     - cron: "0 23 * * *"
     - cron: "0 4 * * *"
     - cron: "30 15 * * *"
-
 permissions:
   contents: write
-
 concurrency:
-  group: daily
+  group: trae-cn-daily-${{ github.ref }}
   cancel-in-progress: false
-
 jobs:
-  run:
+  checkin:
+    if: github.event.repository.private == true
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt
-
-      - name: Run daily task
-        id: daily
+      - name: Daily check-in
         env:
-          DAILY_BOOTSTRAP_TOKEN: ${{ secrets.WORKBUDDY_REFRESH_TOKEN }}
-          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
-        run: |
-          if [ -s wb_refresh_tokens.json ]; then
-            echo "Using the rotated token stored in this private repository"
-          else
-            if [ -z "$DAILY_BOOTSTRAP_TOKEN" ]; then
-              echo "Missing WORKBUDDY_REFRESH_TOKEN repository secret"
-              exit 1
-            fi
-            export WORKBUDDY_REFRESH_TOKEN="$DAILY_BOOTSTRAP_TOKEN"
-            echo "Initializing token state from repository secret"
-          fi
-          python daily.py --credit-only --no-desktop
-
-      - name: Persist rotated token
-        if: ${{ !cancelled() && github.event.repository.private == true && (steps.daily.outcome == 'success' || steps.daily.outcome == 'failure') }}
-        run: |
-          if [ ! -s wb_refresh_tokens.json ]; then
-            echo "Token state file was not created"
-            exit 1
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f wb_refresh_tokens.json
-          if git diff --cached --quiet; then
-            echo "Token state is unchanged"
-          else
-            git commit -m "chore: update token state [skip ci]"
-            git push
-          fi
+          TRAE_ACCOUNTS: ${{ secrets.TRAE_ACCOUNTS }}
+          TRAE_PRIVATE_REPO: "true"
+        run: python daily.py
