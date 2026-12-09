@@ -72,33 +72,40 @@ flowchart TD
 <details>
 <summary><strong>📖 配置教程（点击展开）</strong></summary>
 
-### 1. 创建自己的私有仓库
+### 1. 用模板创建自己的仓库
 
-从本分支创建一份独立的私有仓库，并确保 `qoder-cn-auto` 的内容位于新仓库的默认分支。
+点击页面右上角：
 
-如果使用 GitHub 的模板功能，请确认新仓库包含本分支内容，而不是仅复制 WorkBuddy 默认分支。GitHub Actions 的定时任务只会在默认分支触发。
+```text
+Use this template
+→ Create a new repository
+```
 
 - 仓库名称可以随意填写
-- 可见性必须选择 `Private`
-- 创建后确认存在 `.github/workflows/qoder-cn.yml`
-- 仅运行 Qoder 时，可在 Actions 页面禁用继承的 WorkBuddy `Daily` 工作流，避免无关任务报错
+- 可见性选择 `Private`
+- 勾选 `Include all branches`
+- 点击 `Create repository`
+
+进入新仓库的 `Settings` → `General`，将默认分支（Default branch）切换为 `qoder-cn-auto`。
 
 > [!IMPORTANT]
-> 使用中的仓库必须保持私有。脚本会保存明文登录凭证，不要将已运行过的仓库改为公开。
+> 使用中的仓库必须保持私有。
 
 ### 2. 获取 Token
 
-登录自己有权使用的 Qoder CN 桌面账号后，按系统运行对应命令。手机号仅用于区分账号。
+在电脑上安装并登录 Qoder CN，按自己的系统选择下面一段命令，完整复制到终端运行。
 
-两个系统的命令均可独立运行，按提示选择输出格式：
+按提示输入当前账号的手机号，然后选择：
 
-- `1`：首次配置，输出 `手机号:AT:RT`，用于第 3 步。
-- `2`：后续维护，输出标准 JSON，用于更新账号状态文件。
+- `1`：首次配置
+- `2`：后续添加或更新账号
+
+首次使用请选择 `1`，复制终端输出的完整一行。
 
 <details>
 <summary><strong>🍎 macOS 获取命令（首次配置 / 后续维护）</strong></summary>
 
-需要 Python 3、系统 OpenSSL。系统钥匙串若弹出访问授权，请确认请求来自自己刚运行的命令。
+打开「终端（Terminal）」，确认已安装 Python 3。复制下面整段命令运行；若弹出钥匙串授权提示，确认来自刚运行的命令后允许。
 
 ```bash
 python3 - <<'PY'
@@ -156,7 +163,7 @@ PY
 <details>
 <summary><strong>🪟 Windows 获取命令（首次配置 / 后续维护）</strong></summary>
 
-需要 PowerShell 7.4 或以上（使用当前登录 Windows 用户执行）。
+打开 PowerShell 7.4 或以上版本（不是 CMD），完整复制下面代码运行。
 
 ```powershell
 $ErrorActionPreference = "Stop"
@@ -206,7 +213,7 @@ if ($mode -eq "1") {
 
 </details>
 
-这两段命令面向使用 `auth.v1.dat` 的新版客户端。老版本的存储布局可能不同，遇到格式不支持时请勿尝试将凭证上传给其他人。根据公开项目的存储格式说明编写，尚未在真实 macOS / Windows 客户端验证。
+> 如果提示找不到登录态，请先登录 Qoder CN 后重试。不要分享终端输出的 Token。
 
 ### 3. 把 Token 放进 GitHub Secret
 
@@ -223,15 +230,31 @@ Settings
 
 ```text
 Name: QODER_REFRESH_TOKEN
-Secret: 手机号:AT:RT
+Secret: 第 2 步生成的完整一行
 ```
 
-复制第 2 步选择模式 1 后的完整输出；多个账号每行一个：
+#### 单账号配置
+
+将终端输出的完整一行粘贴到 Secret：
 
 ```text
-手机号1:dt-example-at-1:drt-example-rt-1
-手机号2:dt-example-at-2:drt-example-rt-2
+13800138000:dt-example-at:drt-example-rt
 ```
+
+#### 多账号配置
+
+1. 登录第一个 Qoder CN 账号，运行第 2 步的命令，选择 `1`，复制输出。
+2. 切换到第二个账号，再运行同一命令，选择 `1`，复制第二行。
+3. 将所有账号的输出粘贴到**同一个** `QODER_REFRESH_TOKEN`，每个账号单独占一行。
+
+```text
+13800138000:dt-example-at-1:drt-example-rt-1
+13900139000:dt-example-at-2:drt-example-rt-2
+```
+
+有更多账号就继续换行添加，不需要为每个账号单独创建 Secret。
+
+以上均为格式示例，请使用自己的实际输出。最后点击 `Add secret`。
 
 ### 4. 允许 Actions 保存新 Token
 
@@ -244,57 +267,46 @@ Settings
 → Workflow permissions
 ```
 
-选择 `Read and write permissions`，点击 `Save`。确认目标分支允许工作流提交更新。
+选择 `Read and write permissions`，然后点击 `Save`。
 
 ### 5. 点一下，让它跑起来
 
-打开仓库的 Actions 页面：
+打开仓库的 `Actions` 页面，若有启用工作流的提示，先点击启用。
 
 ```text
 Qoder CN Daily
 → Run workflow
+→ 选择 qoder-cn-auto
 → Run workflow
 ```
 
-首次运行会初始化并保存 `qoder_refresh_tokens.json`。查看运行日志确认账号处理与领取结果。绿色对勾表示脚本正常结束，不代表一定获取了奖励。
+出现绿色对勾后，查看运行日志确认账号数量和领奖结果。
 
-之后工作流会按照设定时间自动执行，不需要保持电脑开机。
+之后每天自动运行，不需要保持电脑开机。
 
-</details>
+如果只使用 Qoder，可以在 Actions 页面选择 `Daily` → 右上角 `…` → `Disable workflow`，关闭 WorkBuddy 工作流。
 
-## 🔄 Token 为什么不用天天换
+### 6. 后续添加或更新账号
 
-<details>
-<summary><strong>🔄 Token 自动续期与多账号维护（点击展开）</strong></summary>
+完成首次运行后，如果仓库里已经生成 `qoder_refresh_tokens.json`，以后新增或更新账号都直接编辑这个文件，不需要再次修改 Secret。
 
-第一次运行时，工作流从 `QODER_REFRESH_TOKEN` 读取账号信息，并初始化状态文件。
+1. 登录需要添加或更新的 Qoder CN 账号。
+2. 运行第 2 步的命令，选择 `2`，复制输出的 JSON。
+3. 打开私有仓库的 `qoder-cn-auto` 分支，点击 `qoder_refresh_tokens.json` → 右上角铅笔图标（Edit this file）。
+4. 按下面的格式添加账号，保留原有账号。
 
-```text
-读取初始 Token
-→ 生成 qoder_refresh_tokens.json
-→ 按需续期
-→ 保存最新 Token
-→ 下次继续使用
-```
-
-后续运行优先读取私有仓库中的 `qoder_refresh_tokens.json`，不会使用旧 Secret 覆盖已有状态。如果状态文件格式损坏，脚本将报错而不是回退到旧 Secret。
-
-### 后续添加或更换账号：直接生成 JSON
-
-登录待添加或更新的 Qoder CN 桌面账号，重新运行第 2 步的对应系统命令，选择模式 2。
-
-单账号模板：
+单账号示例：
 
 ```json
 {
   "13800138000": {
-    "access_token": "dt-example-at",
-    "refresh_token": "drt-example-rt"
+    "access_token": "dt-example-at-1",
+    "refresh_token": "drt-example-rt-1"
   }
 }
 ```
 
-多账号模板：
+添加第二个账号后的示例：
 
 ```json
 {
@@ -309,10 +321,22 @@ Qoder CN Daily
 }
 ```
 
-> [!IMPORTANT]
-> 多个账号必须写在同一个 JSON 最外层对象内，用英文逗号分隔，不要直接拼接两个完整 JSON。更新同一账号时只替换对应节点，并删除该节点旧的 `expires` 字段；保留其他账号。
+> 多个账号放在同一个 JSON 中，每个账号之间用英文逗号分隔。更新原有账号时，只替换该手机号对应的整个账号内容（不要保留旧的 `expires`），其他账号不动。
 
-`expires` 由脚本续期后自动维护（Unix 秒）。RT 失效时仍需重新登录并获取新凭证。修改完成后手动运行一次 `Qoder CN Daily`，查看日志确认账号数量及运行结果。
+5. 点击 `Commit changes` 保存，再按第 5 步手动运行一次，确认账号数量正确。
+
+</details>
+
+## 🔄 Token 为什么不用天天换
+
+<details>
+<summary><strong>🔄 Token 自动续期与多账号维护（点击展开）</strong></summary>
+
+第一次运行时，工作流从 `QODER_REFRESH_TOKEN` 读取账号信息，生成 `qoder_refresh_tokens.json`。
+
+之后自动续期并保存最新 Token，下次继续使用。正常情况下只需要配置一次 Secret。
+
+需要新增账号、更新账号或重新登录时，请按照上方配置教程第 6 步操作。
 
 </details>
 
