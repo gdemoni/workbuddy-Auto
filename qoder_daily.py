@@ -144,6 +144,51 @@ def campaigns(token):
         raise ApiError("unexpected campaign response")
     return reply
 
+def campaign_state(item):
+    """Interpret server-supplied status without inferring task completion."""
+    status = str(item.get("claimStatus", item.get("claim_status", ""))).upper()
+    action = str(item.get("actionType", item.get("action_type", ""))).upper()
+    reason = str(item.get("unavailableReason", item.get("unavailable_reason", ""))).upper()
+    required = item.get("requiredAchievementKey", item.get("required_achievement_key"))
+    achieved = item.get("achievementCompleted", item.get("achievement_completed"))
+    if status == "CLAIMED":
+        return "already_claimed"
+    if reason in ("RISK_BLOCKED", "SAME_PERSON_ALREADY_CLAIMED") or status == "BLOCKED":
+        return "blocked"
+    if reason == "CAMPAIGN_NOT_ACTIVE" or status == "DISABLED":
+        return "inactive"
+    if reason == "REDEMPTION_CODE_OUT_OF_STOCK":
+        return "out_of_stock"
+    if reason == "ACHIEVEMENT_NOT_COMPLETED" or status == "ACHIEVEMENT_NOT_COMPLETED":
+        return "task_required"
+    if required and achieved is False:
+        return "task_required"
+    if status == "CLAIMABLE" and action in ("", "CLAIM_BENEFIT") and not reason:
+        return "claimable"
+    if action == "VIEW_DETAILS":
+        return "details_only"
+    return "not_claimable"
+
+
+def campaign_label(item):
+    """Select a bounded, single-line label; never print full API payloads."""
+    placements = item.get("placements")
+    for placement in placements if isinstance(placements, list) else []:
+        if not isinstance(placement, dict):
+            continue
+        content = placement.get("content")
+        if not isinstance(content, dict):
+            continue
+        for language in ("zh", "en"):
+            localized = content.get(language)
+            if isinstance(localized, dict) and isinstance(localized.get("title"), str):
+                title = " ".join(localized["title"].split())[:120]
+                if title:
+                    return title.replace("::", ": ")
+    cid = item.get("campaignId", item.get("campaign_id"))
+    return cid if isinstance(cid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", cid) else "unknown activity"
+
+
 def run_account(account, persist):
     refreshed = account.get("expires", 0) <= time.time() + 7*3600
     if refreshed:
@@ -158,12 +203,15 @@ def run_account(account, persist):
         token = account["access_token"]
         available = campaigns(token)
     claimed = already = failed = 0
+    counts = {}
     ids = set()
     for item in available:
         if not isinstance(item, dict):
             continue
-        status = str(item.get("claimStatus", item.get("claim_status", ""))).upper()
-        if status != "CLAIMABLE":
+        state = campaign_state(item)
+        counts[state] = counts.get(state, 0) + 1
+        print(f"Activity [{state}]: {campaign_label(item)}")
+        if state != "claimable":
             continue
         cid = item.get("campaignId", item.get("campaign_id"))
         if not isinstance(cid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", cid):
@@ -192,6 +240,7 @@ def run_account(account, persist):
         time.sleep(1)
     if not ids and not failed:
         print("No claimable campaigns; nothing submitted. Check eligibility if unexpected.")
+    print("Activity states: " + (", ".join(f"{key}={count}" for key, count in sorted(counts.items())) or "none"))
     print(f"Claimed: {claimed}; already: {already}; failed: {failed}; listed: {len(available)}")
     return failed == 0
 
