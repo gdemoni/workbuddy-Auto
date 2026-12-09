@@ -1,35 +1,99 @@
-# Qoder CN Auto
+# 🌱 Qoder CN Auto
 
-基于 GitHub Actions 的 Qoder CN（国内版）每日自动签到工具，采用 OAuth Access Token（AT）和 Refresh Token（RT），不使用 PAT。
+> 把每天重复点击的工作交给 GitHub。
+> 配置一次，云端自动查询活动、领取支持的奖励并续期 Token，不需要服务器，也不用一直开着电脑。
 
-> **必须使用独立的私有仓库。** 本项目和 WorkBuddy Auto 一样，将续期后的凭证保存到私有仓库 JSON。该文件含有明文登录凭证，不得上传到公开仓库、Issue、PR 或截图中。不要将已保存过凭证的仓库改为公开。
+![Python](https://img.shields.io/badge/Python-3.11-blue)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-Automation-2088FF)
+![License](https://img.shields.io/badge/License-MIT-green)
 
-## 功能
+## ✨ 它能做什么
 
-| 功能 | 说明 |
+本项目面向 **Qoder CN（国内版）**，使用设备 OAuth Access Token（AT）和 Refresh Token（RT），不使用 PAT。
+
+| 功能 | 当前实现 |
 | --- | --- |
-| 每日签到 | 查询活动并领取服务端标记为可领取的奖励 |
-| Token 续期 | AT 到期前使用 RT 刷新，保存最新返回的凭证 |
-| 多账号 | 用手机号区分账号，一个 JSON 文件维护多个账号 |
-| 云端运行 | 本机仅首次获取凭证，后续由 GitHub Actions 定时运行 |
+| 🌞 每日签到 | 查询活动列表，仅提交服务端标记为可领取的活动 |
+| 🎁 活动领奖 | 识别领取成功、重复领取及失败结果，避免重复提交同一活动 |
+| 🔄 Token 续期 | 按需刷新 AT；若返回新 RT 则同步更新，及时保存 |
+| 👥 多账号 | 使用手机号区分账号，逐账号执行并隔离 API 请求异常 |
+| 📊 结果记录 | 在 Actions 日志中记录活动数量、成功领取、重复领取和失败次数 |
+| ☁️ 云端运行 | GitHub Actions 定时执行，运行时不需要安装 Qoder 客户端 |
 
-> 当前为实验版本，尚未进行真实账号签到验证。Qoder 可能要求客户端设备信息或限制活动资格，仅凭 AT/RT 不保证能领取积分；程序不会伪造设备身份或绕过限制。RT 的实际有效期以服务端为准。
+GitHub Actions 默认在北京时间每天 **07:00、12:00 和 23:30** 自动运行。
 
-## 使用教程
+> [!NOTE]
+> 当前为实验版本，尚未进行真实账号签到验证。实际领取结果由服务端活动资格、认证状态及接口规则决定；仅凭 AT/RT 不保证获得积分。本项目不会伪造设备身份或绕过平台限制。
+
+## ⚙️ 执行原理
+
+<details>
+<summary><strong>⚙️ 云端执行与任务运行原理（点击展开）</strong></summary>
+
+### 核心执行流程
+
+本项目采用 **GitHub Actions + Python + HTTP API** 架构。云端运行使用 Python 标准库，不需要安装或启动 Qoder 桌面端。
+
+```mermaid
+flowchart TD
+    A[GitHub Actions 定时或手动触发] --> B[检查私有仓库并读取账号状态]
+    B --> C[按需续期并保存最新 Token]
+    C --> D[查询 Qoder CN 活动列表]
+    D --> E{存在可领取活动?}
+    E -->|是| F[提交领取请求并记录服务端结果]
+    E -->|否| G[记录无可领取活动]
+    F --> H[输出运行日志]
+    G --> H
+```
+
+### 模块与职责
+
+| 模块 | 实现原理 |
+| --- | --- |
+| 定时调度 | `.github/workflows/qoder-cn.yml` 在 Ubuntu Runner 上定时或手动运行 |
+| 账号管理 | `qoder_daily.py` 首次从 Secret 初始化，之后优先读取私有仓库中的 JSON |
+| Token 续期 | AT 距记录的过期时间不足约 7 小时，或活动查询遇到符合续期条件的 HTTP 401 时刷新 |
+| 活动领取 | 查询最新活动，仅处理 `CLAIMABLE` 状态，并根据服务端响应判断是否领取成功 |
+| 状态保存 | 初始化和续期时通过原子文件替换及 Git 提交保存状态，推送至当前运行分支 |
+| 结果报告 | 逐账号输出领取、重复领取、失败和活动列表数量 |
+
+### 设计特点与运行边界
+
+- **云端执行**：本机只用于首次获取凭证及必要的账号维护。
+- **状态持久化**：续期后及时保存；未返回新 RT 时保留原 RT。
+- **多账号隔离**：单个账号的 API 异常不影响其他账号；凭证文件或仓库写入失败则停止运行。
+- **按状态执行**：只处理服务端允许领取的活动，不重复提交同一活动；收到认证、权限或限流错误时停止该账号本轮领取。
+- **结果边界**：目前未实现积分余额统计、PushPlus 通知、桌面任务等功能；无可领取活动不代表签到成功。
+
+</details>
+
+## 🚀 五分钟部署
 
 <details>
 <summary><strong>📖 配置教程（点击展开）</strong></summary>
 
-### 1. 创建私有仓库
+### 1. 创建自己的私有仓库
 
-从本分支创建一份独立的私有仓库，并将本分支内容设为其默认分支。GitHub Actions 的 schedule 只会在默认分支触发。确认仓库可见性为 Private，并在 Settings → Actions → General 中允许 Read and write permissions。
+从本分支创建一份独立的私有仓库，并确保 `qoder-cn-auto` 的内容位于新仓库的默认分支。
 
-### 2. 获取本机 Token
+如果使用 GitHub 的模板功能，请确认新仓库包含本分支内容，而不是仅复制 WorkBuddy 默认分支。GitHub Actions 的定时任务只会在默认分支触发。
 
-登录自己有权使用的 Qoder CN 桌面账号。以下命令仅在本机读取当前用户的登录态，不发送网络请求，不修改客户端。执行时按提示输入账号手机号（用于 JSON 索引），选择输出格式：
+- 仓库名称可以随意填写
+- 可见性必须选择 `Private`
+- 创建后确认存在 `.github/workflows/qoder-cn.yml`
+- 仅运行 Qoder 时，可在 Actions 页面禁用继承的 WorkBuddy `Daily` 工作流，避免无关任务报错
 
-- `1`：首次配置，输出 `手机号:AT:RT`
-- `2`：后续维护，输出标准 JSON
+> [!IMPORTANT]
+> 使用中的仓库必须保持私有。脚本会保存明文登录凭证，不要将已运行过的仓库改为公开。
+
+### 2. 获取 Token
+
+登录自己有权使用的 Qoder CN 桌面账号后，按系统运行对应命令。手机号仅用于区分账号。
+
+两个系统的命令均可独立运行，按提示选择输出格式：
+
+- `1`：首次配置，输出 `手机号:AT:RT`，用于第 3 步。
+- `2`：后续维护，输出标准 JSON，用于更新账号状态文件。
 
 <details>
 <summary><strong>🍎 macOS 获取命令（首次配置 / 后续维护）</strong></summary>
@@ -144,37 +208,99 @@ if ($mode -eq "1") {
 
 这两段命令面向使用 `auth.v1.dat` 的新版客户端。老版本的存储布局可能不同，遇到格式不支持时请勿尝试将凭证上传给其他人。根据公开项目的存储格式说明编写，尚未在真实 macOS / Windows 客户端验证。
 
-### 3. 首次配置 GitHub Secret
+### 3. 把 Token 放进 GitHub Secret
 
-在私有仓库进入 Settings → Secrets and variables → Actions → New repository secret。
-
-- **Name:** `QODER_REFRESH_TOKEN`
-- **Secret:** 粘贴第 2 步选择模式 1 的完整输出。
-
-多个账号可在首次配置时逐行填写：
+进入自己刚创建的私有仓库：
 
 ```text
-13800138000:dt-示例AT:drt-示例RT
-13900139000:dt-示例AT:drt-示例RT
+Settings
+→ Secrets and variables
+→ Actions
+→ New repository secret
 ```
 
-不要将真实 Token 写入 README 或公开仓库。
+填写：
 
-### 4. 运行 Actions
+```text
+Name: QODER_REFRESH_TOKEN
+Secret: 手机号:AT:RT
+```
 
-进入 Actions → Qoder CN Daily → Run workflow。首次运行会生成并保存 `qoder_refresh_tokens.json`。之后默认北京时间 07:00、12:00、23:30 执行，服务端已领取的活动不会重复提交；无可领取活动不等于签到成功。
+复制第 2 步选择模式 1 后的完整输出；多个账号每行一个：
 
-### 5. 后续添加或更新账号
+```text
+手机号1:dt-example-at-1:drt-example-rt-1
+手机号2:dt-example-at-2:drt-example-rt-2
+```
 
-首次生成 JSON 后，CI 优先读取仓库中的 `qoder_refresh_tokens.json`，不再读取启动 Secret。
+### 4. 允许 Actions 保存新 Token
 
-在本机登录待添加或更新的账号，运行第 2 步命令并选择模式 2。将新账号对象合并到私有仓库的 JSON；若手机号已存在，替换该手机号下的 AT、RT，并删除旧的 `expires` 字段。不要覆盖其他账号。
+依次进入：
+
+```text
+Settings
+→ Actions
+→ General
+→ Workflow permissions
+```
+
+选择 `Read and write permissions`，点击 `Save`。确认目标分支允许工作流提交更新。
+
+### 5. 点一下，让它跑起来
+
+打开仓库的 Actions 页面：
+
+```text
+Qoder CN Daily
+→ Run workflow
+→ Run workflow
+```
+
+首次运行会初始化并保存 `qoder_refresh_tokens.json`。查看运行日志确认账号处理与领取结果。绿色对勾表示脚本正常结束，不代表一定获取了奖励。
+
+之后工作流会按照设定时间自动执行，不需要保持电脑开机。
+
+</details>
+
+## 🔄 Token 为什么不用天天换
+
+<details>
+<summary><strong>🔄 Token 自动续期与多账号维护（点击展开）</strong></summary>
+
+第一次运行时，工作流从 `QODER_REFRESH_TOKEN` 读取账号信息，并初始化状态文件。
+
+```text
+读取初始 Token
+→ 生成 qoder_refresh_tokens.json
+→ 按需续期
+→ 保存最新 Token
+→ 下次继续使用
+```
+
+后续运行优先读取私有仓库中的 `qoder_refresh_tokens.json`，不会使用旧 Secret 覆盖已有状态。如果状态文件格式损坏，脚本将报错而不是回退到旧 Secret。
+
+### 后续添加或更换账号：直接生成 JSON
+
+登录待添加或更新的 Qoder CN 桌面账号，重新运行第 2 步的对应系统命令，选择模式 2。
+
+单账号模板：
 
 ```json
 {
   "13800138000": {
     "access_token": "dt-example-at",
     "refresh_token": "drt-example-rt"
+  }
+}
+```
+
+多账号模板：
+
+```json
+{
+  "13800138000": {
+    "access_token": "dt-example-at-1",
+    "refresh_token": "drt-example-rt-1"
   },
   "13900139000": {
     "access_token": "dt-example-at-2",
@@ -183,42 +309,100 @@ if ($mode -eq "1") {
 }
 ```
 
-脚本刷新 AT 后会写入 `expires`（Unix 秒），如服务端返回新 RT 则同时更新；若未返回新 RT，则保留原 RT。每次续期后立刻提交 JSON，减少后续签到失败导致凭证状态丢失的风险。
+> [!IMPORTANT]
+> 多个账号必须写在同一个 JSON 最外层对象内，用英文逗号分隔，不要直接拼接两个完整 JSON。更新同一账号时只替换对应节点，并删除该节点旧的 `expires` 字段；保留其他账号。
+
+`expires` 由脚本续期后自动维护（Unix 秒）。RT 失效时仍需重新登录并获取新凭证。修改完成后手动运行一次 `Qoder CN Daily`，查看日志确认账号数量及运行结果。
 
 </details>
 
-## 执行原理
-
-<details>
-<summary><strong>⚙️ 云端签到与 Token 自动续期原理（点击展开）</strong></summary>
-
-1. **首次初始化**：GitHub Actions 读取 `QODER_REFRESH_TOKEN`，按手机号解析 AT 和 RT，并生成 `qoder_refresh_tokens.json`。
-2. **凭证读取**：后续运行优先读取私有仓库中的 JSON，逐个处理账号，不重复使用首次配置的 Secret。
-3. **自动续期**：当 AT 接近过期或认证失败且符合续期条件时，使用 RT 请求新 AT。若服务端返回新 RT，则一并更新；否则保留原 RT。
-4. **每日签到**：使用有效 AT 查询 Qoder CN 活动，仅领取服务端标记为可领取的奖励，不重复提交已经领取的活动。
-5. **状态保存**：续期成功后及时提交最新 JSON，使下一次工作流继续使用更新后的凭证；RT 失效时才需要重新获取并替换对应账号的凭证。
-
-整个签到流程在 GitHub Actions 云端运行，本机仅用于首次或后续获取凭证。实际奖励领取和凭证有效期由服务端决定。
-
-</details>
-
-## 项目结构
+## 📁 仓库里有什么
 
 ```text
-.github/workflows/qoder-cn.yml  GitHub Actions 云端运行
-qoder_daily.py                  Qoder CN 签到及续期主程序
+.github/workflows/qoder-cn.yml  Qoder CN GitHub Actions 工作流
+qoder_daily.py                  Qoder CN 活动领取与续期入口
 qoder_refresh_tokens.json       私有仓库运行时生成（不要公开）
-README.md                       配置教程
+README.md                       配置与使用说明
 LICENSE                         开源许可证
 ```
 
-## 安全说明
+本分支还保留 WorkBuddy 的 `daily.py`、`requirements.txt`、`wb_refresh_tokens.example.jsonc` 和 `.github/workflows/daily.yml`；它们不是 Qoder 工作流的依赖。
 
-- 仅用于自己的账号；手机号只用于区分 JSON 中的账号。
-- RT 可以用于获取新的 AT。由于本项目按私有仓库明文 JSON 方案保存，所有有仓库读取权限的人都可能访问凭证及历史版本；若意外公开应立即撤销并重新登录。
-- 不保证 RT 永久有效；收到认证失败时应重新登录并替换 JSON 中对应账号的 Token。
-- 本项目参考 [TraeWorkAssistant](https://github.com/smart-open/TraeWorkAssistant) 和 [Qoder 平台研究文档](https://github.com/NextAgentX/qoder-trae-workbuddy-switch/blob/main/docs/specs/QODER-PLATFORM.md)，不属于 Qoder 官方项目。
+## 🔐 请认真看这几条
 
-## License
+- 从本分支创建的运行仓库必须保持 `Private`。
+- 不要公开手机号、AT、RT、认证文件或未脱敏日志。
+- 初次凭证只能放在指定 Secret 中，续期后的明文状态仅保存于私有仓库。
+- 所有有仓库读取权限的人都可能访问当前和历史凭证；如发生泄露，请尽快撤销凭证并重新登录，不能仅删除文件。
+- 不建议让多个仓库同时运行同一账号，避免凭证轮换冲突；更换仓库前先停用旧工作流。
 
-MIT
+## ❓ 常见问题
+
+<details>
+<summary><strong>云端运行需要安装 Qoder 客户端吗？</strong></summary>
+
+不需要。当前配置教程使用本机客户端获取初始登录凭证，后续 GitHub Actions 通过 HTTP API 查询活动、领取奖励和续期。
+
+</details>
+
+<details>
+<summary><strong>为什么提示找不到认证文件或不支持凭证格式？</strong></summary>
+
+请先登录 Qoder CN 桌面端，确认当前系统用户、客户端版本及权限。现有命令仅支持文中指定的新版存储布局，并未在真实 macOS / Windows 客户端验证。
+
+</details>
+
+<details>
+<summary><strong>为什么工作流成功但没有领取到奖励？</strong></summary>
+
+可能是当天已经领取、没有可领取活动、账号不符合活动资格，或者服务端规则发生变化。请查看日志中的领取结果，不能仅凭工作流绿色对勾判断签到或积分到账。
+
+</details>
+
+<details>
+<summary><strong>以后还需要重新添加 Token 吗？</strong></summary>
+
+正常情况下会自动续期并保存最新状态。如果 RT 已失效或账号登录状态发生变化，则需要重新登录并按后续维护步骤更新凭证。
+
+</details>
+
+<details>
+<summary><strong>为什么定时任务没有执行？</strong></summary>
+
+请确认 Qoder 分支内容位于运行仓库的默认分支、工作流已经启用、仓库保持私有且有写权限。GitHub Actions 的定时任务可能延迟。
+
+</details>
+
+## 📄 许可证
+
+本项目采用 [MIT License](LICENSE)。
+
+本项目参考 [TraeWorkAssistant](https://github.com/smart-open/TraeWorkAssistant) 和 [Qoder 平台研究文档](https://github.com/NextAgentX/qoder-trae-workbuddy-switch/blob/main/docs/specs/QODER-PLATFORM.md)，不属于 Qoder 官方项目。
+
+如果这个项目帮你省下了一点时间，欢迎点个 ⭐。
+
+## 🤝 欢迎贡献
+
+欢迎通过 Issue 和 Pull Request 参与项目维护与改进。
+
+- [问题反馈（Question）](https://github.com/gdemoni/workbuddy-Auto/issues/new?template=question.yml)：报告异常、兼容性问题或使用疑问。
+- [新功能建议（New Feature）](https://github.com/gdemoni/workbuddy-Auto/issues/new?template=new_feature.yml)：提出功能需求或优化建议。
+- [Pull Request 模板](https://github.com/gdemoni/workbuddy-Auto/blob/clean-template/.github/pull_request_template.md)：提交代码时请说明问题、改动及验证结果，并关联对应 Issue。
+
+### 贡献流程
+
+1. Fork 本项目到自己的 GitHub 账号。
+2. 基于 `qoder-cn-auto` 创建功能分支：`git checkout -b feature/your-feature qoder-cn-auto`。
+3. 提交修改：`git add .`，然后执行 `git commit -m "feat: describe your change"`。
+4. 推送分支：`git push origin feature/your-feature`。
+5. 提交 Pull Request，目标分支选择 `qoder-cn-auto`，并填写关联 Issue（如 `Closes #15`）。
+
+### 提交前请注意
+
+- 每个 PR 尽量聚焦一个主题；大型重构、依赖更新及工作流变更建议拆分提交。
+- 若修改默认行为、配置格式或兼容性，请说明影响范围、迁移步骤及回滚方案。
+- 新功能与缺陷修复应提供相应测试；涉及用户可见变化时同步更新文档。
+- 请勿提交真实账号、Token、Cookie、密码、认证文件或未脱敏的日志。
+- 安全相关问题请通过 GitHub 私密渠道或联系维护者反馈，不要在公开 Issue 中披露敏感细节。
+
+贡献前请先查看 [现有 Issues](https://github.com/gdemoni/workbuddy-Auto/issues) 和 [Pull Requests](https://github.com/gdemoni/workbuddy-Auto/pulls)，避免重复工作。
