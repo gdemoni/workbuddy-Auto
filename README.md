@@ -27,7 +27,7 @@
 
 ```mermaid
 flowchart TD
-    A[首次本机合法授权] --> B[GitHub Secret]
+    A[导入本机明确导出的凭证] --> B[GitHub Secret]
     B --> C[首次生成私有 JSON]
     C --> D[CI 读取账号]
     D --> E{AT 即将过期?}
@@ -55,11 +55,19 @@ AT 负责请求接口，RT 用于续期。Trae 可能同时下发新 RT，因此
 
 使用本仓库模板，务必勾选 Include all branches，并设置新仓库为 Private。创建后将 trae-cn-auto 设置为新仓库默认分支，因为 GitHub 的 schedule 只运行默认分支的工作流。不要在公开模板保存任何真实凭证。
 
-### 2. 本机获取 AT / RT
+### 2. 本机导入 AT / RT（离线模式）
 
-先在自己的 TRAE CN 或 SOLO CN 客户端正常登录一次，使设备完成官方注册。下方两套完整的本机脚本（或仓库内 `local_auth.py`）自动查找真实 Aha 设备号，再打开 Trae 官网，完成独立的浏览器 OAuth 授权，获取 AT、RT 和 UID。无需手工复制两个 Token，也不会读取或解密系统密钥库中的桌面客户端凭证。
+本机必须已经拥有通过合法方式明确导出的凭证 JSON，包含 UID、AT 和 RT。脚本离线读取你主动选择的文件，并自动检测本机注册的真实 Aha 设备号。不打开浏览器，不重新登录，不读取或解密客户端受保护的登录存储。
 
-> Trae 的 RT 可能轮换。直接复制桌面端 RT 给 CI，可能导致本机登录被踢出，因此这里使用独立授权会话。设备号必须是真实注册的；不同账号需要各自符合平台要求的设备。授权流程参考 [Trae-Checkin](https://github.com/zsq2018/Trae-Checkin)，本模板仍需实测。
+> 注意：目前未验证 TRAE 桌面客户端是否提供官方 AT/RT 导出功能。因此仅在已有明确导出文件时可完成本步骤；已登录客户端本身不代表可直接获取 AT/RT。复制桌面端 RT 还可能导致客户端与 CI 的续期相互影响。
+
+导出文件格式示例（占位值，不可直接使用）：
+
+```json
+{"uid":"账号UID","accessToken":"AT","refreshToken":"RT","req_source":1}
+```
+
+普通 TRAE CN 对应 `req_source=1`，SOLO CN 对应 `req_source=2`。
 
 <details>
 <summary><strong>🍎 macOS 获取命令（首次配置）</strong></summary>
@@ -73,67 +81,20 @@ AT 负责请求接口，RT 用于续期。Trae 可能同时下发新 RT，因此
   trap 'rm -f "$tmp"' EXIT
   cat > "$tmp" <<'TRAE_PY'
 #!/usr/bin/env python3
-"""Local, interactive Trae CN OAuth setup (macOS / Windows).
-Run only on your computer. Never run this helper in CI.
+"""Import an explicitly exported local Trae CN credential JSON.
+No network, browser, or protected credential-store access.
 """
 import json
 import os
 import platform
 import re
-import secrets
-import time
-import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
-
-import base64
-from urllib.request import Request, urlopen
 
 CLIENTS = {1: "ono9krqynydwx5", 2: "en1oxy7wnw8j9n"}
-EXCHANGE = "https://api.trae.com.cn/cloudide/api/v3/trae/oauth/ExchangeToken"
 
 class CheckinError(Exception):
     pass
 
-def uid_from(token):
-    try:
-        payload = token.split(".")[1]
-        value = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        value = value.get("data", value)
-        return str(next((value[k] for k in ("id", "UserID", "userId", "uid") if value.get(k)), ""))
-    except Exception:
-        return ""
-
-def post(url, body):
-    request = Request(url, data=json.dumps(body).encode(), method="POST",
-                      headers={"Content-Type": "application/json", "Accept": "application/json"})
-    try:
-        with urlopen(request, timeout=30) as response:
-            value = json.load(response)
-        if isinstance(value, dict):
-            return value
-    except Exception:
-        pass
-    raise CheckinError("Token 交换请求失败")
-
-def validate(accounts):
-    uids, devices = set(), set()
-    for account in accounts:
-        for key in ("uid", "deviceId", "accessToken", "refreshToken"):
-            if not isinstance(account.get(key), str) or not account[key].strip():
-                raise CheckinError("缺少账号字段")
-        if not re.fullmatch(r"[0-9]{12,20}", account["deviceId"]):
-            raise CheckinError("设备号不正确")
-        if account["req_source"] not in CLIENTS:
-            raise CheckinError("客户端类型无效")
-        if account["uid"] in uids or account["deviceId"] in devices:
-            raise CheckinError("账号或设备重复")
-        uids.add(account["uid"])
-        devices.add(account["deviceId"])
-    return accounts
-
-PORT = 18080
 DEVICE_PATTERN = re.compile(r"iCubeAuthInfo://icube-dc:([0-9]{12,20})$")
 
 def devices():
@@ -201,114 +162,58 @@ def select_device(used, source=None):
     key = options[index]
     return key, found[key][1]
 
-def parse_callback(query):
-    args = parse_qs(query)
-    def one(name):
-        return args.get(name, [""])[0]
-    def obj(name):
-        try:
-            value = json.loads(one(name))
-            return value if isinstance(value, dict) else {}
-        except ValueError:
-            return {}
-    user = obj("userInfo")
-    jwt = obj("userJwt")
-    region = obj("userRegion") or user.get("userRegion") or {}
-    if isinstance(region, dict):
-        region = region.get("region", "")
-    if region and str(region).upper() != "CN":
-        raise CheckinError("不是中国区授权")
-    at = jwt.get("Token") or jwt.get("AccessToken") or one("accessToken")
-    rt = one("refreshToken") or one("refresh_token") or jwt.get("RefreshToken") or one("data")
-    uid = str(user.get("UserID") or jwt.get("UserID") or uid_from(at or "") or "")
-    if not isinstance(rt, str) or not rt:
-        raise CheckinError("回调未返回 RT")
-    return {"accessToken": at or "", "refreshToken": rt, "uid": uid}
+def required_string(record, *keys):
+    for key in keys:
+        value = record.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if key in ("uid", "UserID", "userId", "user_id") and type(value) is int:
+            return str(value)
+    raise CheckinError("导出文件缺少字段：" + keys[0])
 
-def authorize(source, device, machine):
-    # A new interactive browser authorization, independent of the desktop RT.
-    # Only a loopback callback is accepted; never log callback URLs or tokens.
-    trace = secrets.token_hex(16)
-    callback = f"http://127.0.0.1:{PORT}/authorize"
-    params = {
-        "login_version": "1", "auth_from": "trae" if source == 1 else "solo",
-        "login_channel": "native_ide", "auth_type": "local",
-        "client_id": CLIENTS[source], "redirect": "0",
-        "login_trace_id": trace, "auth_callback_url": callback,
-        "device_id": device, "x_device_id": device,
-    }
-    if machine:
-        params.update(machine_id=machine, x_machine_id=machine)
-    captured = {}
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-        def do_GET(self):
-            url = urlsplit(self.path)
-            if url.path != "/authorize" or self.headers.get("Host") != f"127.0.0.1:{PORT}":
-                self.send_error(404)
-                return
-            try:
-                returned = parse_qs(url.query).get("login_trace_id", [""])[0]
-                if returned and returned != trace:
-                    raise CheckinError("登录请求不匹配")
-                captured.update(parse_callback(url.query))
-            except CheckinError:
-                self.send_error(400, "Authorization response not accepted")
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.end_headers()
-            self.wfile.write(b"<script>history.replaceState(null,'','/authorize')</script>Authorization received. Return to the terminal.")
-    with HTTPServer(("127.0.0.1", PORT), Handler) as server:
-        server.timeout = 1
-        link = "https://www.trae.cn/authorization?" + urlencode(params)
-        print("请在打开的 Trae 官网完成自己的账号登录与授权（限时五分钟）。")
-        if not webbrowser.open(link):
-            print("请在本机浏览器打开：", link)
-        deadline = time.monotonic() + 300
-        while not captured and time.monotonic() < deadline:
-            server.handle_request()
-    if not captured:
-        raise CheckinError("未收到有效授权回调")
-    if not captured["accessToken"]:
-        response = post(EXCHANGE, {
-            "ClientID": CLIENTS[source], "ClientSecret": "-",
-            "UserID": captured["uid"], "RefreshToken": captured["refreshToken"],
-        })
-        data = response.get("Result") or response.get("data") or {}
-        captured["accessToken"] = data.get("Token") or data.get("AccessToken") or ""
-        captured["refreshToken"] = data.get("RefreshToken") or captured["refreshToken"]
-        captured["expiresAt"] = data.get("TokenExpireAt") or 0
-    token_uid = uid_from(captured["accessToken"])
-    if captured["uid"] and token_uid and captured["uid"] != token_uid:
-        raise CheckinError("授权 UID 不一致")
-    captured["uid"] = captured["uid"] or token_uid
-    captured["deviceId"] = device
-    captured["req_source"] = source
-    validate([captured])
-    print("授权账号 UID 尾号：" + captured["uid"][-6:])
-    if input("确认是刚才授权的本人账号？[y/N] ").strip().lower() != "y":
-        raise CheckinError("未确认账号，取消导出")
-    return captured
+def read_export(path):
+    # Only a JSON document explicitly selected by the user is accepted.
+    if path.suffix.lower() != ".json":
+        raise CheckinError("请选择明确导出的 JSON 文件")
+    try:
+        if path.stat().st_size > 2 * 1024 * 1024:
+            raise CheckinError("导出文件过大")
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        raise CheckinError("无法打开或解析导出 JSON") from None
+    if isinstance(data, dict):
+        data = data.get("accounts", [data])
+    if not isinstance(data, list) or not data or not all(isinstance(a, dict) for a in data):
+        raise CheckinError("导出文件应为账号对象或账号数组")
+    return data
 
 def main():
     if os.getenv("GITHUB_ACTIONS") == "true":
-        raise CheckinError("本工具必须在本机交互执行")
+        raise CheckinError("本工具仅供本机交互运行")
+    print("此工具离线导入你主动导出的 Trae CN 凭证 JSON，不会打开浏览器。")
     accounts = []
     while True:
-        source = int(input("1=TRAE CN, 2=SOLO CN：").strip())
-        if source not in CLIENTS:
-            raise CheckinError("客户端类型无效")
-        device, machine = select_device({a["deviceId"] for a in accounts}, source)
-        account = authorize(source, device, machine)
-        validate(accounts + [account])
-        accounts.append(account)
-        if input("继续添加账号？[y/N] ").strip().lower() != "y":
+        path = input("请填写已经合法导出的凭证 JSON 文件路径：").strip().strip('"').strip("'")
+        if not path:
+            raise CheckinError("没有提供导出文件，无法获取 AT / RT")
+        for item in read_export(Path(path).expanduser()):
+            src = item.get("req_source")
+            if src not in CLIENTS:
+                src = int(input("客户端类型（1=TRAE CN, 2=SOLO CN）：").strip())
+            if src not in CLIENTS:
+                raise CheckinError("客户端类型无效")
+            uid = required_string(item, "uid", "UserID", "userId", "user_id")
+            if uid in {a["uid"] for a in accounts}:
+                raise CheckinError("账号 UID 重复")
+            at = required_string(item, "accessToken", "AccessToken", "Token", "access_token")
+            rt = required_string(item, "refreshToken", "RefreshToken", "refresh_token")
+            device, _ = select_device({a["deviceId"] for a in accounts}, src)
+            accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
+                             "deviceId": device, "req_source": src})
+            print("已导入账号 UID 尾号：" + uid[-6:])
+        if input("继续导入其他账号？[y/N] ").strip().lower() != "y":
             break
-    print("以下 JSON 仅供自己的私有运行仓库使用，请勿分享：")
+    print("以下 JSON 仅用于自己的私有运行仓库，请勿分享：")
     print(json.dumps(accounts, ensure_ascii=False, indent=2))
 
 if __name__ == "__main__":
@@ -321,17 +226,17 @@ if __name__ == "__main__":
         print("配置失败：" + str(error))
         raise SystemExit(1)
     except (OSError, ValueError):
-        print("配置失败：请检查客户端类型、授权回调及本机 18080 端口。")
+        print("配置失败：请检查导出文件及输入")
         raise SystemExit(1)
 TRAE_PY
   python3 "$tmp"
 )
 ```
 
-1. 选择客户端类型（1=TRAE CN，2=SOLO CN）。
-2. 脚本自动从本机配置文件读取真实设备号；只有检测到多个可用设备时才需要选择序号，不用输入设备号。
-3. 浏览器打开 Trae 官网后，登录自己的账号并确认授权。终端本地接收回调。
-4. 核对账号 UID 尾号后确认；可以继续添加其他账号。
+1. 输入自己已经明确导出的 JSON 文件路径（可将文件拖到终端）。
+2. 如果文件未包含客户端类型，选择 1 或 2。
+3. 脚本自动读取真实设备号；只有多个可用设备时需选择序号。
+4. 核对账号 UID 尾号，可以继续导入其他账号。
 5. 复制终端最终输出的完整 JSON 到私有仓库的 `TRAE_ACCOUNTS` Secret。
 
 </details>
@@ -346,67 +251,20 @@ $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("trae-cn-auth-" + [guid]::Ne
 try {
 @'
 #!/usr/bin/env python3
-"""Local, interactive Trae CN OAuth setup (macOS / Windows).
-Run only on your computer. Never run this helper in CI.
+"""Import an explicitly exported local Trae CN credential JSON.
+No network, browser, or protected credential-store access.
 """
 import json
 import os
 import platform
 import re
-import secrets
-import time
-import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
-
-import base64
-from urllib.request import Request, urlopen
 
 CLIENTS = {1: "ono9krqynydwx5", 2: "en1oxy7wnw8j9n"}
-EXCHANGE = "https://api.trae.com.cn/cloudide/api/v3/trae/oauth/ExchangeToken"
 
 class CheckinError(Exception):
     pass
 
-def uid_from(token):
-    try:
-        payload = token.split(".")[1]
-        value = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        value = value.get("data", value)
-        return str(next((value[k] for k in ("id", "UserID", "userId", "uid") if value.get(k)), ""))
-    except Exception:
-        return ""
-
-def post(url, body):
-    request = Request(url, data=json.dumps(body).encode(), method="POST",
-                      headers={"Content-Type": "application/json", "Accept": "application/json"})
-    try:
-        with urlopen(request, timeout=30) as response:
-            value = json.load(response)
-        if isinstance(value, dict):
-            return value
-    except Exception:
-        pass
-    raise CheckinError("Token 交换请求失败")
-
-def validate(accounts):
-    uids, devices = set(), set()
-    for account in accounts:
-        for key in ("uid", "deviceId", "accessToken", "refreshToken"):
-            if not isinstance(account.get(key), str) or not account[key].strip():
-                raise CheckinError("缺少账号字段")
-        if not re.fullmatch(r"[0-9]{12,20}", account["deviceId"]):
-            raise CheckinError("设备号不正确")
-        if account["req_source"] not in CLIENTS:
-            raise CheckinError("客户端类型无效")
-        if account["uid"] in uids or account["deviceId"] in devices:
-            raise CheckinError("账号或设备重复")
-        uids.add(account["uid"])
-        devices.add(account["deviceId"])
-    return accounts
-
-PORT = 18080
 DEVICE_PATTERN = re.compile(r"iCubeAuthInfo://icube-dc:([0-9]{12,20})$")
 
 def devices():
@@ -474,114 +332,58 @@ def select_device(used, source=None):
     key = options[index]
     return key, found[key][1]
 
-def parse_callback(query):
-    args = parse_qs(query)
-    def one(name):
-        return args.get(name, [""])[0]
-    def obj(name):
-        try:
-            value = json.loads(one(name))
-            return value if isinstance(value, dict) else {}
-        except ValueError:
-            return {}
-    user = obj("userInfo")
-    jwt = obj("userJwt")
-    region = obj("userRegion") or user.get("userRegion") or {}
-    if isinstance(region, dict):
-        region = region.get("region", "")
-    if region and str(region).upper() != "CN":
-        raise CheckinError("不是中国区授权")
-    at = jwt.get("Token") or jwt.get("AccessToken") or one("accessToken")
-    rt = one("refreshToken") or one("refresh_token") or jwt.get("RefreshToken") or one("data")
-    uid = str(user.get("UserID") or jwt.get("UserID") or uid_from(at or "") or "")
-    if not isinstance(rt, str) or not rt:
-        raise CheckinError("回调未返回 RT")
-    return {"accessToken": at or "", "refreshToken": rt, "uid": uid}
+def required_string(record, *keys):
+    for key in keys:
+        value = record.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if key in ("uid", "UserID", "userId", "user_id") and type(value) is int:
+            return str(value)
+    raise CheckinError("导出文件缺少字段：" + keys[0])
 
-def authorize(source, device, machine):
-    # A new interactive browser authorization, independent of the desktop RT.
-    # Only a loopback callback is accepted; never log callback URLs or tokens.
-    trace = secrets.token_hex(16)
-    callback = f"http://127.0.0.1:{PORT}/authorize"
-    params = {
-        "login_version": "1", "auth_from": "trae" if source == 1 else "solo",
-        "login_channel": "native_ide", "auth_type": "local",
-        "client_id": CLIENTS[source], "redirect": "0",
-        "login_trace_id": trace, "auth_callback_url": callback,
-        "device_id": device, "x_device_id": device,
-    }
-    if machine:
-        params.update(machine_id=machine, x_machine_id=machine)
-    captured = {}
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-        def do_GET(self):
-            url = urlsplit(self.path)
-            if url.path != "/authorize" or self.headers.get("Host") != f"127.0.0.1:{PORT}":
-                self.send_error(404)
-                return
-            try:
-                returned = parse_qs(url.query).get("login_trace_id", [""])[0]
-                if returned and returned != trace:
-                    raise CheckinError("登录请求不匹配")
-                captured.update(parse_callback(url.query))
-            except CheckinError:
-                self.send_error(400, "Authorization response not accepted")
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.end_headers()
-            self.wfile.write(b"<script>history.replaceState(null,'','/authorize')</script>Authorization received. Return to the terminal.")
-    with HTTPServer(("127.0.0.1", PORT), Handler) as server:
-        server.timeout = 1
-        link = "https://www.trae.cn/authorization?" + urlencode(params)
-        print("请在打开的 Trae 官网完成自己的账号登录与授权（限时五分钟）。")
-        if not webbrowser.open(link):
-            print("请在本机浏览器打开：", link)
-        deadline = time.monotonic() + 300
-        while not captured and time.monotonic() < deadline:
-            server.handle_request()
-    if not captured:
-        raise CheckinError("未收到有效授权回调")
-    if not captured["accessToken"]:
-        response = post(EXCHANGE, {
-            "ClientID": CLIENTS[source], "ClientSecret": "-",
-            "UserID": captured["uid"], "RefreshToken": captured["refreshToken"],
-        })
-        data = response.get("Result") or response.get("data") or {}
-        captured["accessToken"] = data.get("Token") or data.get("AccessToken") or ""
-        captured["refreshToken"] = data.get("RefreshToken") or captured["refreshToken"]
-        captured["expiresAt"] = data.get("TokenExpireAt") or 0
-    token_uid = uid_from(captured["accessToken"])
-    if captured["uid"] and token_uid and captured["uid"] != token_uid:
-        raise CheckinError("授权 UID 不一致")
-    captured["uid"] = captured["uid"] or token_uid
-    captured["deviceId"] = device
-    captured["req_source"] = source
-    validate([captured])
-    print("授权账号 UID 尾号：" + captured["uid"][-6:])
-    if input("确认是刚才授权的本人账号？[y/N] ").strip().lower() != "y":
-        raise CheckinError("未确认账号，取消导出")
-    return captured
+def read_export(path):
+    # Only a JSON document explicitly selected by the user is accepted.
+    if path.suffix.lower() != ".json":
+        raise CheckinError("请选择明确导出的 JSON 文件")
+    try:
+        if path.stat().st_size > 2 * 1024 * 1024:
+            raise CheckinError("导出文件过大")
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        raise CheckinError("无法打开或解析导出 JSON") from None
+    if isinstance(data, dict):
+        data = data.get("accounts", [data])
+    if not isinstance(data, list) or not data or not all(isinstance(a, dict) for a in data):
+        raise CheckinError("导出文件应为账号对象或账号数组")
+    return data
 
 def main():
     if os.getenv("GITHUB_ACTIONS") == "true":
-        raise CheckinError("本工具必须在本机交互执行")
+        raise CheckinError("本工具仅供本机交互运行")
+    print("此工具离线导入你主动导出的 Trae CN 凭证 JSON，不会打开浏览器。")
     accounts = []
     while True:
-        source = int(input("1=TRAE CN, 2=SOLO CN：").strip())
-        if source not in CLIENTS:
-            raise CheckinError("客户端类型无效")
-        device, machine = select_device({a["deviceId"] for a in accounts}, source)
-        account = authorize(source, device, machine)
-        validate(accounts + [account])
-        accounts.append(account)
-        if input("继续添加账号？[y/N] ").strip().lower() != "y":
+        path = input("请填写已经合法导出的凭证 JSON 文件路径：").strip().strip('"').strip("'")
+        if not path:
+            raise CheckinError("没有提供导出文件，无法获取 AT / RT")
+        for item in read_export(Path(path).expanduser()):
+            src = item.get("req_source")
+            if src not in CLIENTS:
+                src = int(input("客户端类型（1=TRAE CN, 2=SOLO CN）：").strip())
+            if src not in CLIENTS:
+                raise CheckinError("客户端类型无效")
+            uid = required_string(item, "uid", "UserID", "userId", "user_id")
+            if uid in {a["uid"] for a in accounts}:
+                raise CheckinError("账号 UID 重复")
+            at = required_string(item, "accessToken", "AccessToken", "Token", "access_token")
+            rt = required_string(item, "refreshToken", "RefreshToken", "refresh_token")
+            device, _ = select_device({a["deviceId"] for a in accounts}, src)
+            accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
+                             "deviceId": device, "req_source": src})
+            print("已导入账号 UID 尾号：" + uid[-6:])
+        if input("继续导入其他账号？[y/N] ").strip().lower() != "y":
             break
-    print("以下 JSON 仅供自己的私有运行仓库使用，请勿分享：")
+    print("以下 JSON 仅用于自己的私有运行仓库，请勿分享：")
     print(json.dumps(accounts, ensure_ascii=False, indent=2))
 
 if __name__ == "__main__":
@@ -594,7 +396,7 @@ if __name__ == "__main__":
         print("配置失败：" + str(error))
         raise SystemExit(1)
     except (OSError, ValueError):
-        print("配置失败：请检查客户端类型、授权回调及本机 18080 端口。")
+        print("配置失败：请检查导出文件及输入")
         raise SystemExit(1)
 '@ | Set-Content -LiteralPath $tmp -Encoding UTF8
     if (Get-Command py -ErrorAction SilentlyContinue) {
@@ -607,25 +409,25 @@ if __name__ == "__main__":
 }
 ```
 
-授权步骤与 macOS 一致。
+离线导入步骤与 macOS 一致。
 
 </details>
 
 <details>
 <summary><strong>🔄 后续维护：生成 JSON 文件内容</strong></summary>
 
-再次完整复制并执行对应系统的上述代码块，完成新账号授权后复制输出的 JSON。已有账号续期状态存放在私有仓库的 `trae_refresh_tokens.json`，不要用初始 Secret 覆盖最新 RT。暂停 CI 后，把新增或重新授权的记录按 UID 合并到私有状态文件，再恢复运行。
+再次完整复制并执行对应系统的上述代码块，导入新账号的凭证 JSON 后复制输出。已有账号续期状态存放在私有仓库的 `trae_refresh_tokens.json`，不要用初始 Secret 覆盖最新 RT。暂停 CI 后，把新增或重新授权的记录按 UID 合并到私有状态文件，再恢复运行。
 
-已下载项目的用户也可以直接运行 `local_auth.py`，同样自动识别设备号。
+已下载项目的用户也可以直接运行 `local_auth.py`，它同样离线读取指定的 JSON 并自动识别设备号。
 
 </details>
 
 <details>
-<summary><strong>🛠 常见授权问题</strong></summary>
+<summary><strong>🛠 常见导入问题</strong></summary>
 
 - 找不到设备号：先正常打开并登录 Trae 客户端，确认已完成设备注册；脚本不会要求手动输入设备号；若仍未检测到，请确认使用的是中国版并重新登录客户端后再试。
-- 本机回调端口 18080 被占用：确认是否正在进行其他 Trae 授权，结束该授权后重试。
-- 浏览器授权超时：重新执行命令，五分钟内完成授权；不要将含有 Token 的回调链接或终端输出分享给他人。
+- 没有导出 JSON：本工具无法凭空获得 AT / RT；需先通过合法、受支持的方式取得凭证。
+- 导入文件缺少字段：确认文件包含 UID、AT、RT；不要分享含有 Token 的文件或终端输出。
 - 本机配置成功不代表云端一定能够签到，首次请手动运行 Actions 验证。
 
 </details>
@@ -681,7 +483,7 @@ Settings → Actions → General，确认工作流具备 Read and write permissi
 
 | 文件 | 用途 |
 | --- | --- |
-| `local_auth.py` | macOS / Windows 本机独立 OAuth 授权获取 AT、RT 与账号配置 |
+| `local_auth.py` | macOS / Windows 本机离线凭证 JSON 导入与设备识别 |
 | `daily.py` | Trae CN 账号配置、续期及签到 |
 | `.github/workflows/daily.yml` | 专属云端工作流 |
 | `trae_refresh_tokens.json` | 首次运行生成的私有账号状态 |
