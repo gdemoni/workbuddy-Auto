@@ -233,28 +233,15 @@ Name: QODER_REFRESH_TOKEN
 Secret: 第 2 步生成的完整一行
 ```
 
-#### 单账号配置
-
-将终端输出的完整一行粘贴到 Secret：
+首次配置只需要填写一个账号，例如：
 
 ```text
 13800138000:dt-example-at:drt-example-rt
 ```
 
-#### 多账号配置
+使用自己的实际输出，点击 `Add secret`。
 
-1. 登录第一个 Qoder CN 账号，运行第 2 步的命令，选择 `1`，复制输出。
-2. 切换到第二个账号，再运行同一命令，选择 `1`，复制第二行。
-3. 将所有账号的输出粘贴到**同一个** `QODER_REFRESH_TOKEN`，每个账号单独占一行。
-
-```text
-13800138000:dt-example-at-1:drt-example-rt-1
-13900139000:dt-example-at-2:drt-example-rt-2
-```
-
-有更多账号就继续换行添加，不需要为每个账号单独创建 Secret。
-
-以上均为格式示例，请使用自己的实际输出。最后点击 `Add secret`。
+以后新增账号或更换 Token，按照第 6 步修改 JSON 文件即可，不需要再修改 Secret。
 
 ### 4. 允许 Actions 保存新 Token
 
@@ -282,20 +269,21 @@ Qoder CN Daily
 
 出现绿色对勾后，查看运行日志确认账号数量和领奖结果。
 
-之后每天自动运行，不需要保持电脑开机。
+首次运行后，仓库会生成 `qoder_refresh_tokens.json`。之后每天自动运行，不需要保持电脑开机。
 
 如果只使用 Qoder，可以在 Actions 页面选择 `Daily` → 右上角 `…` → `Disable workflow`，关闭 WorkBuddy 工作流。
 
-### 6. 后续添加或更新账号
+### 6. 后续添加多个账号或更换 Token
 
-完成首次运行后，如果仓库里已经生成 `qoder_refresh_tokens.json`，以后新增或更新账号都直接编辑这个文件，不需要再次修改 Secret。
+首次运行生成 `qoder_refresh_tokens.json` 后，以后只需要修改这个文件，不需要再修改 `QODER_REFRESH_TOKEN`。
 
-1. 登录需要添加或更新的 Qoder CN 账号。
-2. 运行第 2 步的命令，选择 `2`，复制输出的 JSON。
-3. 打开私有仓库的 `qoder-cn-auto` 分支，点击 `qoder_refresh_tokens.json` → 右上角铅笔图标（Edit this file）。
-4. 按下面的格式添加账号，保留原有账号。
+1. 登录需要添加或更换 Token 的 Qoder CN 账号。
+2. 运行第 2 步的命令，选择 `2`，复制生成的 JSON。
+3. 打开自己的私有仓库，切换到 `qoder-cn-auto` 分支，点击 `qoder_refresh_tokens.json` → 右上角铅笔图标。
 
-单账号示例：
+#### 添加多个账号
+
+假设原来只有一个账号：
 
 ```json
 {
@@ -306,7 +294,7 @@ Qoder CN Daily
 }
 ```
 
-添加第二个账号后的示例：
+将第二个账号添加到同一个 JSON 文件中：
 
 ```json
 {
@@ -321,9 +309,28 @@ Qoder CN Daily
 }
 ```
 
-> 多个账号放在同一个 JSON 中，每个账号之间用英文逗号分隔。更新原有账号时，只替换该手机号对应的整个账号内容（不要保留旧的 `expires`），其他账号不动。
+有更多账号就继续按相同格式添加。每个账号之间用英文逗号分隔，保留原有账号。
 
-5. 点击 `Commit changes` 保存，再按第 5 步手动运行一次，确认账号数量正确。
+#### 更换已有账号的 Token
+
+找到需要更换的手机号，把该账号下的 `access_token`（AT）和 `refresh_token`（RT）替换为新值。如果有旧的 `expires` 字段，也请删除，其他账号保持不变。
+
+例如，只更换第一个账号的 Token：
+
+```json
+{
+  "13800138000": {
+    "access_token": "dt-new-at",
+    "refresh_token": "drt-new-rt"
+  },
+  "13900139000": {
+    "access_token": "dt-example-at-2",
+    "refresh_token": "drt-example-rt-2"
+  }
+}
+```
+
+修改完成后，点击 `Commit changes` 保存，再手动运行一次 `Qoder CN Daily` 即可。
 
 </details>
 
