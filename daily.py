@@ -20,6 +20,9 @@ CHECKIN = "https://api.trae.cn/trae/api/v2/ug/checkin_credits/"
 class CheckinError(Exception):
     pass
 
+class ExpiredToken(CheckinError):
+    pass
+
 def claims(token):
     try:
         raw = token.split(".")[1]
@@ -69,7 +72,9 @@ def post(url, body, headers=None):
         with urlopen(request, timeout=30) as response:
             result = json.load(response)
     except HTTPError as error:
-        if error.code in (401, 403):
+        if error.code == 401:
+            raise ExpiredToken("AT 已失效") from None
+        if error.code == 403:
             raise CheckinError("认证或访问被拒绝；请检查授权") from None
         raise CheckinError("HTTP " + str(error.code)) from None
     except Exception:
@@ -127,10 +132,12 @@ def request_checkin(account, action):
                    "X-User-Region": "CN", "x-device-id": account["deviceId"]})
     code = result.get("code", result.get("Code"))
     if code is not None and str(code) != "0":
+        if str(code) in ("1001", "1002") and action == "status":
+            raise ExpiredToken("AT 已失效")
         if str(code) in ("9074", "9095"):
             raise CheckinError("服务端限制 (" + str(code) + ")，停止本次请求")
         raise CheckinError("服务端拒绝签到，检查授权及账号状态")
-    data = result.get("data") or result.get("Result")
+    data = result.get("data") or result.get("Result") or result
     if not isinstance(data, dict):
         raise CheckinError("未识别签到响应")
     return data
@@ -144,12 +151,18 @@ def checkin(account, accounts):
     expires = expiry(account)
     if expires and expires < time.time() + 7200:
         refresh(account, accounts)
-    status = request_checkin(account, "status")
+    try:
+        status = request_checkin(account, "status")
+    except ExpiredToken:
+        refresh(account, accounts)
+        status = request_checkin(account, "status")
     state = checked(status)
     if state is True:
         return "今日已签到"
     if state is not False:
         raise CheckinError("未识别账号签到状态；为避免误领已停止")
+    if status.get("enable") is False:
+        raise CheckinError("服务端未开放签到")
     if status.get("did_checked_in") is True:
         raise CheckinError("设备今日已有签到记录")
     request_checkin(account, "claim")
