@@ -55,35 +55,67 @@ AT 负责请求接口，RT 用于续期。Trae 可能同时下发新 RT，因此
 
 使用本仓库模板，务必勾选 Include all branches，并设置新仓库为 Private。创建后将 trae-cn-auto 设置为新仓库默认分支，因为 GitHub 的 schedule 只运行默认分支的工作流。不要在公开模板保存任何真实凭证。
 
-### 2. 准备本机凭证
+### 2. 本机获取 AT / RT
 
-需要自己的中国区账号，使用合法授权获取 AT、RT、UID，以及客户端已注册的真实 Aha Device ID。普通 TRAE CN 对应 req_source=1，SOLO CN 对应 req_source=2。
+先在自己的 TRAE CN 或 SOLO CN 客户端正常登录一次，使设备完成官方注册。本机工具 `local_auth.py` 自动查找真实 Aha 设备号，再打开 Trae 官网，完成独立的浏览器 OAuth 授权，获取 AT、RT 和 UID。无需手工复制两个 Token，也不会读取或解密系统密钥库中的桌面客户端凭证。
 
-本模板不直接从系统密钥库提取桌面客户端登录凭证：社区实现发现共享 RT 会在续期后导致桌面端登录失效。推荐在本机通过独立的 OAuth 授权会话获取凭证，可参考 [Trae-Checkin](https://github.com/zsq2018/Trae-Checkin) 中的设备号与独立授权部分；请先审查第三方脚本再运行。
+> Trae 的 RT 可能轮换。直接复制桌面端 RT 给 CI，可能导致本机登录被踢出，因此这里使用独立授权会话。设备号必须是真实注册的；不同账号需要各自符合平台要求的设备。授权流程参考 [Trae-Checkin](https://github.com/zsq2018/Trae-Checkin)，本模板仍需实测。
 
 <details>
-<summary><strong>🍎 macOS 配置命令（首次配置）</strong></summary>
+<summary><strong>🍎 macOS 获取命令（首次配置）</strong></summary>
 
-在已经下载本分支的目录中运行：
+安装 Git 与 Python 3.11+，打开终端，复制以下命令：
 
 ```bash
-python3 daily.py --configure
+git clone --branch trae-cn-auto --single-branch https://github.com/gdemoni/workbuddy-Auto.git trae-cn-auto
+cd trae-cn-auto
+python3 local_auth.py
 ```
 
-按提示输入自己的 AT、RT 和真实设备号。UID 会尝试从 AT 的 JWT 内容解析，无法读取时手动输入。支持逐个添加账号，最后输出 JSON。
+已下载分支的用户，仅需运行最后一行。
+
+1. 选择客户端类型（1=TRAE CN，2=SOLO CN）。
+2. 从脚本列出的本机真实设备中选择对应设备。
+3. 浏览器打开 Trae 官网后，登录自己的账号并确认授权。终端本地接收回调。
+4. 核对账号 UID 尾号后确认；可以继续添加其他账号。
+5. 复制终端最终输出的完整 JSON 到私有仓库的 `TRAE_ACCOUNTS` Secret。
 
 </details>
 
 <details>
-<summary><strong>🪟 Windows 配置命令（首次配置）</strong></summary>
+<summary><strong>🪟 Windows 获取命令（首次配置）</strong></summary>
 
-在 PowerShell 中进入本分支目录：
+安装 Git 与 Python 3.11+，打开 PowerShell：
 
 ```powershell
-py -3 daily.py --configure
+git clone --branch trae-cn-auto --single-branch https://github.com/gdemoni/workbuddy-Auto.git trae-cn-auto
+Set-Location trae-cn-auto
+py -3 local_auth.py
 ```
 
-其余操作与 macOS 相同。如未安装 Python，请先安装 Python 3.11 或以上版本。
+已下载分支的用户，在分支目录中直接执行最后一行。授权步骤与 macOS 一致。
+
+</details>
+
+<details>
+<summary><strong>🔄 后续维护：生成 JSON 文件内容</strong></summary>
+
+再次运行上述本机命令，完成新账号授权后复制输出的 JSON。已有账号续期状态存放在私有仓库的 `trae_refresh_tokens.json`，不要用初始 Secret 覆盖最新 RT。暂停 CI 后，把新增或重新授权的记录按 UID 合并到私有状态文件，再恢复运行。
+
+如果已经通过合法方式取得 AT、RT、真实设备号，也可以使用原来的手工模式：
+
+- macOS：`python3 daily.py --configure`
+- Windows：`py -3 daily.py --configure`
+
+</details>
+
+<details>
+<summary><strong>🛠 常见授权问题</strong></summary>
+
+- 找不到设备号：先正常打开并登录 Trae 客户端，确认已完成设备注册；若自动检测不到，可以手动填写自己真实注册的 Aha 号。
+- 本机回调端口 18080 被占用：确认是否正在进行其他 Trae 授权，结束该授权后重试。
+- 浏览器授权超时：重新执行命令，五分钟内完成授权；不要将含有 Token 的回调链接或终端输出分享给他人。
+- 本机配置成功不代表云端一定能够签到，首次请手动运行 Actions 验证。
 
 </details>
 
@@ -138,6 +170,7 @@ Settings → Actions → General，确认工作流具备 Read and write permissi
 
 | 文件 | 用途 |
 | --- | --- |
+| `local_auth.py` | macOS / Windows 本机独立 OAuth 授权获取 AT、RT 与账号配置 |
 | `daily.py` | Trae CN 账号配置、续期及签到 |
 | `.github/workflows/daily.yml` | 专属云端工作流 |
 | `trae_refresh_tokens.json` | 首次运行生成的私有账号状态 |
