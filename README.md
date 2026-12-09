@@ -162,29 +162,44 @@ def devices():
             except (OSError, ValueError):
                 continue
             machine = doc.get("telemetry.machineId") or doc.get("machineId") or ""
-            for key in doc:
+            for key, value in doc.items():
                 match = DEVICE_PATTERN.fullmatch(key)
                 if match:
-                    result[match.group(1)] = (app.name, machine if isinstance(machine, str) else "")
+                    device = match.group(1)
+                elif key.rstrip(":") == "iCubeAuthInfo://icube-dc":
+                    device = str(value).strip()
+                    if not re.fullmatch(r"[0-9]{12,20}", device):
+                        continue
+                else:
+                    continue
+                result[device] = (app.name, machine if isinstance(machine, str) else "")
     return result
 
-def select_device(used):
-    found = {k: v for k, v in devices().items() if k not in used}
-    if found:
-        options = list(found)
-        for i, key in enumerate(options, 1):
-            print(f"{i}. {found[key][0]} / ...{key[-4:]}")
-        choice = input("选择真实设备序号（回车手动输入）：").strip()
-        if choice:
-            index = int(choice) - 1
-            if not 0 <= index < len(options):
-                raise CheckinError("设备序号无效")
-            key = options[index]
-            return key, found[key][1]
-    device = input("请输入客户端真实 Aha 设备号：").strip()
-    if not re.fullmatch(r"[0-9]{12,20}", device) or device in used:
-        raise CheckinError("设备号无效或重复")
-    return device, found.get(device, ("", ""))[1]
+def select_device(used, source=None):
+    found = {key: info for key, info in devices().items() if key not in used}
+    if not found:
+        raise CheckinError("没有检测到可用的真实 Aha 设备号。请先在本机 Trae 客户端正常登录，确认设备已注册，然后重试。")
+    # Prefer known matching product directories if there are multiple clients.
+    if source is not None:
+        preferred = {key: info for key, info in found.items()
+                     if ("solo" in info[0].lower() or "traework" in info[0].lower()) == (source == 2)}
+        if preferred:
+            found = preferred
+    options = sorted(found)
+    if len(options) == 1:
+        key = options[0]
+        print(f"已自动识别真实设备：{found[key][0]} / ...{key[-4:]}")
+        return key, found[key][1]
+    for i, key in enumerate(options, 1):
+        print(f"{i}. {found[key][0]} / ...{key[-4:]}")
+    try:
+        index = int(input("检测到多个真实设备，请选择对应设备序号：").strip()) - 1
+    except ValueError:
+        raise CheckinError("设备序号无效") from None
+    if not 0 <= index < len(options):
+        raise CheckinError("设备序号无效")
+    key = options[index]
+    return key, found[key][1]
 
 def parse_callback(query):
     args = parse_qs(query)
@@ -287,7 +302,7 @@ def main():
         source = int(input("1=TRAE CN, 2=SOLO CN：").strip())
         if source not in CLIENTS:
             raise CheckinError("客户端类型无效")
-        device, machine = select_device({a["deviceId"] for a in accounts})
+        device, machine = select_device({a["deviceId"] for a in accounts}, source)
         account = authorize(source, device, machine)
         validate(accounts + [account])
         accounts.append(account)
@@ -302,8 +317,11 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\n已取消")
         raise SystemExit(130)
-    except (CheckinError, OSError, ValueError):
-        print("配置失败：请检查客户端类型、真实设备号、授权回调及本机 18080 端口。")
+    except CheckinError as error:
+        print("配置失败：" + str(error))
+        raise SystemExit(1)
+    except (OSError, ValueError):
+        print("配置失败：请检查客户端类型、授权回调及本机 18080 端口。")
         raise SystemExit(1)
 TRAE_PY
   python3 "$tmp"
@@ -311,7 +329,7 @@ TRAE_PY
 ```
 
 1. 选择客户端类型（1=TRAE CN，2=SOLO CN）。
-2. 从脚本列出的本机真实设备中选择对应设备。
+2. 脚本自动从本机配置文件读取真实设备号；只有检测到多个可用设备时才需要选择序号，不用输入设备号。
 3. 浏览器打开 Trae 官网后，登录自己的账号并确认授权。终端本地接收回调。
 4. 核对账号 UID 尾号后确认；可以继续添加其他账号。
 5. 复制终端最终输出的完整 JSON 到私有仓库的 `TRAE_ACCOUNTS` Secret。
@@ -417,29 +435,44 @@ def devices():
             except (OSError, ValueError):
                 continue
             machine = doc.get("telemetry.machineId") or doc.get("machineId") or ""
-            for key in doc:
+            for key, value in doc.items():
                 match = DEVICE_PATTERN.fullmatch(key)
                 if match:
-                    result[match.group(1)] = (app.name, machine if isinstance(machine, str) else "")
+                    device = match.group(1)
+                elif key.rstrip(":") == "iCubeAuthInfo://icube-dc":
+                    device = str(value).strip()
+                    if not re.fullmatch(r"[0-9]{12,20}", device):
+                        continue
+                else:
+                    continue
+                result[device] = (app.name, machine if isinstance(machine, str) else "")
     return result
 
-def select_device(used):
-    found = {k: v for k, v in devices().items() if k not in used}
-    if found:
-        options = list(found)
-        for i, key in enumerate(options, 1):
-            print(f"{i}. {found[key][0]} / ...{key[-4:]}")
-        choice = input("选择真实设备序号（回车手动输入）：").strip()
-        if choice:
-            index = int(choice) - 1
-            if not 0 <= index < len(options):
-                raise CheckinError("设备序号无效")
-            key = options[index]
-            return key, found[key][1]
-    device = input("请输入客户端真实 Aha 设备号：").strip()
-    if not re.fullmatch(r"[0-9]{12,20}", device) or device in used:
-        raise CheckinError("设备号无效或重复")
-    return device, found.get(device, ("", ""))[1]
+def select_device(used, source=None):
+    found = {key: info for key, info in devices().items() if key not in used}
+    if not found:
+        raise CheckinError("没有检测到可用的真实 Aha 设备号。请先在本机 Trae 客户端正常登录，确认设备已注册，然后重试。")
+    # Prefer known matching product directories if there are multiple clients.
+    if source is not None:
+        preferred = {key: info for key, info in found.items()
+                     if ("solo" in info[0].lower() or "traework" in info[0].lower()) == (source == 2)}
+        if preferred:
+            found = preferred
+    options = sorted(found)
+    if len(options) == 1:
+        key = options[0]
+        print(f"已自动识别真实设备：{found[key][0]} / ...{key[-4:]}")
+        return key, found[key][1]
+    for i, key in enumerate(options, 1):
+        print(f"{i}. {found[key][0]} / ...{key[-4:]}")
+    try:
+        index = int(input("检测到多个真实设备，请选择对应设备序号：").strip()) - 1
+    except ValueError:
+        raise CheckinError("设备序号无效") from None
+    if not 0 <= index < len(options):
+        raise CheckinError("设备序号无效")
+    key = options[index]
+    return key, found[key][1]
 
 def parse_callback(query):
     args = parse_qs(query)
@@ -542,7 +575,7 @@ def main():
         source = int(input("1=TRAE CN, 2=SOLO CN：").strip())
         if source not in CLIENTS:
             raise CheckinError("客户端类型无效")
-        device, machine = select_device({a["deviceId"] for a in accounts})
+        device, machine = select_device({a["deviceId"] for a in accounts}, source)
         account = authorize(source, device, machine)
         validate(accounts + [account])
         accounts.append(account)
@@ -557,8 +590,11 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\n已取消")
         raise SystemExit(130)
-    except (CheckinError, OSError, ValueError):
-        print("配置失败：请检查客户端类型、真实设备号、授权回调及本机 18080 端口。")
+    except CheckinError as error:
+        print("配置失败：" + str(error))
+        raise SystemExit(1)
+    except (OSError, ValueError):
+        print("配置失败：请检查客户端类型、授权回调及本机 18080 端口。")
         raise SystemExit(1)
 '@ | Set-Content -LiteralPath $tmp -Encoding UTF8
     if (Get-Command py -ErrorAction SilentlyContinue) {
@@ -580,17 +616,14 @@ if __name__ == "__main__":
 
 再次完整复制并执行对应系统的上述代码块，完成新账号授权后复制输出的 JSON。已有账号续期状态存放在私有仓库的 `trae_refresh_tokens.json`，不要用初始 Secret 覆盖最新 RT。暂停 CI 后，把新增或重新授权的记录按 UID 合并到私有状态文件，再恢复运行。
 
-如果已经通过合法方式取得 AT、RT、真实设备号，也可以使用原来的手工模式：
-
-- macOS：`python3 daily.py --configure`
-- Windows：`py -3 daily.py --configure`
+已下载项目的用户也可以直接运行 `local_auth.py`，同样自动识别设备号。
 
 </details>
 
 <details>
 <summary><strong>🛠 常见授权问题</strong></summary>
 
-- 找不到设备号：先正常打开并登录 Trae 客户端，确认已完成设备注册；若自动检测不到，可以手动填写自己真实注册的 Aha 号。
+- 找不到设备号：先正常打开并登录 Trae 客户端，确认已完成设备注册；脚本不会要求手动输入设备号；若仍未检测到，请确认使用的是中国版并重新登录客户端后再试。
 - 本机回调端口 18080 被占用：确认是否正在进行其他 Trae 授权，结束该授权后重试。
 - 浏览器授权超时：重新执行命令，五分钟内完成授权；不要将含有 Token 的回调链接或终端输出分享给他人。
 - 本机配置成功不代表云端一定能够签到，首次请手动运行 Actions 验证。
