@@ -902,13 +902,6 @@ wb_refresh_tokens.example.jsonc  多账号填写示例（带注释，不参与�
 LICENSE                      开源许可证
 ```
 
-## 📄 许可证
-
-本项目采用 [MIT License](LICENSE)。
-
-如果这个项目帮你省下了一点时间，欢迎点个 ⭐。
-
-
 ## 🤝 欢迎贡献
 
 欢迎通过 Issue 和 Pull Request 参与项目维护与改进。
@@ -969,3 +962,9 @@ LICENSE                      开源许可证
 通常不需要。工作流会自动刷新并保存最新 Token；只有认证彻底失效时才需要重新获取。
 
 </details>
+
+## 📄 许可证
+
+本项目采用 [MIT License](LICENSE)。
+
+如果这个项目帮你省下了一点时间，欢迎点个 ⭐。
