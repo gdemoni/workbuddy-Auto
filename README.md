@@ -57,7 +57,7 @@ AT 负责请求接口，RT 用于续期。Trae 可能同时下发新 RT，因此
 
 ### 2. 获取 UID:AT:RT:DeviceID:ReqSource
 
-使用独立 CLI OAuth 登录：在浏览器登录自己的 Trae CN 账号并授权，由登录工具接收本机回调，再将授权结果转换为本项目的账号 JSON。不会解密客户端登录存储。仍需要本机已正常注册的真实 Aha 设备号，脚本自动识别设备信息；普通 TRAE CN 对应 `req_source=1`，SOLO CN 对应 `req_source=2`。
+使用独立 CLI OAuth 登录：在浏览器登录自己的 Trae CN 账号并授权，由登录工具接收本机回调，再将授权结果转换为本项目的账号 JSON。不会解密客户端登录存储。仍需要本机已正常注册的真实 Aha 设备号，脚本自动识别唯一设备及对应客户端类型；普通 TRAE CN 对应 `req_source=1`，SOLO CN 对应 `req_source=2`。
 
 > 此方式采用社区第三方工具（固定源码版本 0.2.12），并非 Trae 官方签到 API；请先查看上游风险声明。OAuth 凭证格式、设备归属、刷新及云端签到兼容性尚未完成真实账号联调。遇到授权失败、缺少字段或设备验证，请停止并检查，不要绕过服务端限制。
 
@@ -134,31 +134,16 @@ def devices():
                 result[device] = (app.name, machine if isinstance(machine, str) else "")
     return result
 
-def select_device(used, source=None):
-    found = {key: info for key, info in devices().items() if key not in used}
+def select_device():
+    found = devices()
     if not found:
-        raise CheckinError("没有检测到可用的真实 Aha 设备号。请先在本机 Trae 客户端正常登录，确认设备已注册，然后重试。")
-    # Prefer known matching product directories if there are multiple clients.
-    if source is not None:
-        preferred = {key: info for key, info in found.items()
-                     if ("solo" in info[0].lower() or "traework" in info[0].lower()) == (source == 2)}
-        if preferred:
-            found = preferred
-    options = sorted(found)
-    if len(options) == 1:
-        key = options[0]
-        print(f"已自动识别真实设备：{found[key][0]} / ...{key[-4:]}")
-        return key, found[key][1]
-    for i, key in enumerate(options, 1):
-        print(f"{i}. {found[key][0]} / ...{key[-4:]}")
-    try:
-        index = int(input("检测到多个真实设备，请选择对应设备序号：").strip()) - 1
-    except ValueError:
-        raise CheckinError("设备序号无效") from None
-    if not 0 <= index < len(options):
-        raise CheckinError("设备序号无效")
-    key = options[index]
-    return key, found[key][1]
+        raise CheckinError("未检测到真实 Aha 设备号，请先正常登录本机 TRAE CN。")
+    if len(found) != 1:
+        raise CheckinError("检测到多个设备，无法唯一确认，请检查本机客户端配置。")
+    device, (app, _) = next(iter(found.items()))
+    name = app.lower()
+    source = 2 if "solo" in name or "traework" in name else 1
+    return device, source
 
 def required_string(record, *keys):
     for key in keys:
@@ -189,40 +174,30 @@ def main():
     if os.getenv("GITHUB_ACTIONS") == "true":
         raise CheckinError("本工具仅供本机交互运行")
     provider = Path(os.environ["TRAE_PROVIDER_DIR"])
-    mode = input("输出用途（1=首次配置 Secret，2=后续生成 JSON）：").strip()
+    mode = input("请选择（1=首次配置，2=生成 JSON）：").strip()
     if mode not in ("1", "2"):
         raise CheckinError("输出用途无效")
-    accounts = []
-    while True:
-        src = int(input("客户端类型（1=TRAE CN, 2=SOLO CN）：").strip())
-        if src not in CLIENTS:
-            raise CheckinError("客户端类型无效")
-        device, _ = select_device({a["deviceId"] for a in accounts}, src)
-        with tempfile.TemporaryDirectory(prefix="trae-oauth-") as cred_dir:
-            env = dict(os.environ, TRAE_PROXY_CRED_DIR=cred_dir)
-            print("请在浏览器授权自己的 Trae 中国版账号；不同账号请先切换登录。")
-            result = subprocess.run(
-                ["node", "src/cli.js", "login", "--authorize-host", "https://www.trae.cn"],
-                cwd=provider, env=env, check=False)
-            if result.returncode:
-                raise CheckinError("OAuth 授权失败，请检查浏览器登录状态")
-            path = Path(cred_dir) / "credentials.json"
-            if not path.is_file():
-                raise CheckinError("OAuth 未生成凭证文件，请勿使用旧凭证")
-            records = read_export(path)
-            if len(records) != 1:
-                raise CheckinError("本次授权应只对应一个账号")
-            item = records[0]
-            uid = required_string(item, "uid", "UserID", "userID", "userId", "user_id")
-            at = required_string(item, "accessToken", "AccessToken", "Token", "token", "access_token")
-            rt = required_string(item, "refreshToken", "RefreshToken", "refresh_token")
-            if uid in {a["uid"] for a in accounts}:
-                raise CheckinError("账号 UID 重复，请切换浏览器账号")
-            accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
-                             "deviceId": device, "req_source": src})
-            print("已授权账号 UID 尾号：" + uid[-6:])
-        if mode == "1" or input("继续授权其他账号？[y/N] ").strip().lower() != "y":
-            break
+    with tempfile.TemporaryDirectory(prefix="trae-oauth-") as cred_dir:
+        env = dict(os.environ, TRAE_PROXY_CRED_DIR=cred_dir)
+        print("请在浏览器授权自己的 Trae 中国版账号；不同账号请先切换登录。")
+        result = subprocess.run(
+            ["node", "src/cli.js", "login", "--authorize-host", "https://www.trae.cn"],
+            cwd=provider, env=env, check=False)
+        if result.returncode:
+            raise CheckinError("OAuth 授权失败，请检查浏览器登录状态")
+        path = Path(cred_dir) / "credentials.json"
+        if not path.is_file():
+            raise CheckinError("OAuth 未生成凭证文件，请勿使用旧凭证")
+        records = read_export(path)
+        if len(records) != 1:
+            raise CheckinError("本次授权应只对应一个账号")
+        item = records[0]
+        uid = required_string(item, "uid", "UserID", "userID", "userId", "user_id")
+        at = required_string(item, "accessToken", "AccessToken", "Token", "token", "access_token")
+        rt = required_string(item, "refreshToken", "RefreshToken", "refresh_token")
+    device, src = select_device()
+    accounts = [{"uid": uid, "accessToken": at, "refreshToken": rt,
+                 "deviceId": device, "req_source": src}]
     if mode == "1":
         print("请复制以下 UID:AT:RT:DeviceID:ReqSource 到私有仓库 Secret：")
         for account in accounts:
@@ -335,31 +310,16 @@ def devices():
                 result[device] = (app.name, machine if isinstance(machine, str) else "")
     return result
 
-def select_device(used, source=None):
-    found = {key: info for key, info in devices().items() if key not in used}
+def select_device():
+    found = devices()
     if not found:
-        raise CheckinError("没有检测到可用的真实 Aha 设备号。请先在本机 Trae 客户端正常登录，确认设备已注册，然后重试。")
-    # Prefer known matching product directories if there are multiple clients.
-    if source is not None:
-        preferred = {key: info for key, info in found.items()
-                     if ("solo" in info[0].lower() or "traework" in info[0].lower()) == (source == 2)}
-        if preferred:
-            found = preferred
-    options = sorted(found)
-    if len(options) == 1:
-        key = options[0]
-        print(f"已自动识别真实设备：{found[key][0]} / ...{key[-4:]}")
-        return key, found[key][1]
-    for i, key in enumerate(options, 1):
-        print(f"{i}. {found[key][0]} / ...{key[-4:]}")
-    try:
-        index = int(input("检测到多个真实设备，请选择对应设备序号：").strip()) - 1
-    except ValueError:
-        raise CheckinError("设备序号无效") from None
-    if not 0 <= index < len(options):
-        raise CheckinError("设备序号无效")
-    key = options[index]
-    return key, found[key][1]
+        raise CheckinError("未检测到真实 Aha 设备号，请先正常登录本机 TRAE CN。")
+    if len(found) != 1:
+        raise CheckinError("检测到多个设备，无法唯一确认，请检查本机客户端配置。")
+    device, (app, _) = next(iter(found.items()))
+    name = app.lower()
+    source = 2 if "solo" in name or "traework" in name else 1
+    return device, source
 
 def required_string(record, *keys):
     for key in keys:
@@ -390,40 +350,30 @@ def main():
     if os.getenv("GITHUB_ACTIONS") == "true":
         raise CheckinError("本工具仅供本机交互运行")
     provider = Path(os.environ["TRAE_PROVIDER_DIR"])
-    mode = input("输出用途（1=首次配置 Secret，2=后续生成 JSON）：").strip()
+    mode = input("请选择（1=首次配置，2=生成 JSON）：").strip()
     if mode not in ("1", "2"):
         raise CheckinError("输出用途无效")
-    accounts = []
-    while True:
-        src = int(input("客户端类型（1=TRAE CN, 2=SOLO CN）：").strip())
-        if src not in CLIENTS:
-            raise CheckinError("客户端类型无效")
-        device, _ = select_device({a["deviceId"] for a in accounts}, src)
-        with tempfile.TemporaryDirectory(prefix="trae-oauth-") as cred_dir:
-            env = dict(os.environ, TRAE_PROXY_CRED_DIR=cred_dir)
-            print("请在浏览器授权自己的 Trae 中国版账号；不同账号请先切换登录。")
-            result = subprocess.run(
-                ["node", "src/cli.js", "login", "--authorize-host", "https://www.trae.cn"],
-                cwd=provider, env=env, check=False)
-            if result.returncode:
-                raise CheckinError("OAuth 授权失败，请检查浏览器登录状态")
-            path = Path(cred_dir) / "credentials.json"
-            if not path.is_file():
-                raise CheckinError("OAuth 未生成凭证文件，请勿使用旧凭证")
-            records = read_export(path)
-            if len(records) != 1:
-                raise CheckinError("本次授权应只对应一个账号")
-            item = records[0]
-            uid = required_string(item, "uid", "UserID", "userID", "userId", "user_id")
-            at = required_string(item, "accessToken", "AccessToken", "Token", "token", "access_token")
-            rt = required_string(item, "refreshToken", "RefreshToken", "refresh_token")
-            if uid in {a["uid"] for a in accounts}:
-                raise CheckinError("账号 UID 重复，请切换浏览器账号")
-            accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
-                             "deviceId": device, "req_source": src})
-            print("已授权账号 UID 尾号：" + uid[-6:])
-        if mode == "1" or input("继续授权其他账号？[y/N] ").strip().lower() != "y":
-            break
+    with tempfile.TemporaryDirectory(prefix="trae-oauth-") as cred_dir:
+        env = dict(os.environ, TRAE_PROXY_CRED_DIR=cred_dir)
+        print("请在浏览器授权自己的 Trae 中国版账号；不同账号请先切换登录。")
+        result = subprocess.run(
+            ["node", "src/cli.js", "login", "--authorize-host", "https://www.trae.cn"],
+            cwd=provider, env=env, check=False)
+        if result.returncode:
+            raise CheckinError("OAuth 授权失败，请检查浏览器登录状态")
+        path = Path(cred_dir) / "credentials.json"
+        if not path.is_file():
+            raise CheckinError("OAuth 未生成凭证文件，请勿使用旧凭证")
+        records = read_export(path)
+        if len(records) != 1:
+            raise CheckinError("本次授权应只对应一个账号")
+        item = records[0]
+        uid = required_string(item, "uid", "UserID", "userID", "userId", "user_id")
+        at = required_string(item, "accessToken", "AccessToken", "Token", "token", "access_token")
+        rt = required_string(item, "refreshToken", "RefreshToken", "refresh_token")
+    device, src = select_device()
+    accounts = [{"uid": uid, "accessToken": at, "refreshToken": rt,
+                 "deviceId": device, "req_source": src}]
     if mode == "1":
         print("请复制以下 UID:AT:RT:DeviceID:ReqSource 到私有仓库 Secret：")
         for account in accounts:
@@ -464,7 +414,7 @@ if __name__ == "__main__":
 
 </details>
 
-授权后确认客户端类型与账号对应；仅在检测到多个可用真实设备时选择设备序号。核对 UID 尾号，首次配置一个账号即可，后续通过 JSON 维护多账号。首次配置时复制最终一行凭证到私有仓库的 `TRAE_ACCOUNTS` Secret。不要将真实凭证发到公开仓库、Issue 或聊天中。
+输入 1 或 2 后会跳转浏览器授权，授权成功并唯一识别本机设备后直接输出对应凭证，无需再次输入。首次配置一个账号即可，后续通过 JSON 维护多账号。首次配置时复制最终一行凭证到私有仓库的 `TRAE_ACCOUNTS` Secret。不要将真实凭证发到公开仓库、Issue 或聊天中。
 
 <details>
 <summary><strong>🔄 后续维护：生成 JSON 文件内容</strong></summary>
@@ -482,7 +432,7 @@ if __name__ == "__main__":
 <summary><strong>🛠 常见授权问题</strong></summary>
 
 - 浏览器登录失败：确认使用 Trae CN 消费版对应账号，重新授权；没有完成回调时不会生成 JSON。
-- 找不到设备号：先正常打开并登录 Trae 客户端，确认设备已注册；脚本不会生成或伪造设备号。
+- 找不到设备号或存在多个无法唯一识别的设备：先正常打开并登录 Trae 客户端，确认设备已注册；脚本不会生成或伪造设备号。
 - 凭证文件缺少 UID、AT 或 RT：停止配置，检查上游 OAuth 工具版本与授权结果，不要分享凭证文件。
 - 本机授权成功不代表云端一定能签到，首次请手动运行 Actions 验证。
 
