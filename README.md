@@ -55,7 +55,7 @@ AT 负责请求接口，RT 用于续期。Trae 可能同时下发新 RT，因此
 
 使用本仓库模板，务必勾选 Include all branches，并设置新仓库为 Private。创建后将 trae-cn-auto 设置为新仓库默认分支，因为 GitHub 的 schedule 只运行默认分支的工作流。不要在公开模板保存任何真实凭证。
 
-### 2. 本机 OAuth 授权（浏览器登录）
+### 2. 获取 UID:AT:RT:DeviceID:ReqSource
 
 使用独立 CLI OAuth 登录：在浏览器登录自己的 Trae CN 账号并授权，由登录工具接收本机回调，再将授权结果转换为本项目的账号 JSON。不会解密客户端登录存储。仍需要本机已正常注册的真实 Aha 设备号，脚本自动识别设备信息；普通 TRAE CN 对应 `req_source=1`，SOLO CN 对应 `req_source=2`。
 
@@ -221,10 +221,20 @@ def main():
             accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
                              "deviceId": device, "req_source": src})
             print("已授权账号 UID 尾号：" + uid[-6:])
-        if input("继续授权其他账号？[y/N] ").strip().lower() != "y":
+        if mode == "1" or input("继续授权其他账号？[y/N] ").strip().lower() != "y":
             break
-    print("以下 JSON 仅用于自己的私有运行仓库，请勿分享：")
-    print(json.dumps(accounts, ensure_ascii=False, indent=2))
+    if mode == "1":
+        print("请复制以下 UID:AT:RT:DeviceID:ReqSource 到私有仓库 Secret：")
+        for account in accounts:
+            fields = [account["uid"], account["accessToken"],
+                      account["refreshToken"], account["deviceId"],
+                      str(account["req_source"])]
+            if any(":" in field or "\n" in field or "\r" in field for field in fields):
+                raise CheckinError("凭证包含不支持的分隔符")
+            print(":".join(fields))
+    else:
+        print("以下 JSON 仅用于自己的私有运行仓库，请勿分享：")
+        print(json.dumps(accounts, ensure_ascii=False, indent=2))
 
 if __name__ == "__main__":
     try:
@@ -412,10 +422,20 @@ def main():
             accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
                              "deviceId": device, "req_source": src})
             print("已授权账号 UID 尾号：" + uid[-6:])
-        if input("继续授权其他账号？[y/N] ").strip().lower() != "y":
+        if mode == "1" or input("继续授权其他账号？[y/N] ").strip().lower() != "y":
             break
-    print("以下 JSON 仅用于自己的私有运行仓库，请勿分享：")
-    print(json.dumps(accounts, ensure_ascii=False, indent=2))
+    if mode == "1":
+        print("请复制以下 UID:AT:RT:DeviceID:ReqSource 到私有仓库 Secret：")
+        for account in accounts:
+            fields = [account["uid"], account["accessToken"],
+                      account["refreshToken"], account["deviceId"],
+                      str(account["req_source"])]
+            if any(":" in field or "\n" in field or "\r" in field for field in fields):
+                raise CheckinError("凭证包含不支持的分隔符")
+            print(":".join(fields))
+    else:
+        print("以下 JSON 仅用于自己的私有运行仓库，请勿分享：")
+        print(json.dumps(accounts, ensure_ascii=False, indent=2))
 
 if __name__ == "__main__":
     try:
@@ -444,7 +464,7 @@ if __name__ == "__main__":
 
 </details>
 
-授权后确认客户端类型与账号对应；仅在检测到多个可用真实设备时选择设备序号。核对 UID 尾号，按提示选择是否继续授权其他账号。首次配置时复制最终完整 JSON 到私有仓库的 `TRAE_ACCOUNTS` Secret。不要将真实凭证发到公开仓库、Issue 或聊天中。
+授权后确认客户端类型与账号对应；仅在检测到多个可用真实设备时选择设备序号。核对 UID 尾号，首次配置一个账号即可，后续通过 JSON 维护多账号。首次配置时复制最终一行凭证到私有仓库的 `TRAE_ACCOUNTS` Secret。不要将真实凭证发到公开仓库、Issue 或聊天中。
 
 <details>
 <summary><strong>🔄 后续维护：生成 JSON 文件内容</strong></summary>
@@ -452,7 +472,7 @@ if __name__ == "__main__":
 - **macOS：** 再次完整执行上面的 macOS 代码块，选择 2。
 - **Windows：** 再次完整执行上面的 Windows PowerShell 代码块，选择 2。
 
-生成的 JSON 字段与首次配置相同。已有账号续期状态存放在私有仓库的 `trae_refresh_tokens.json`，不要用初始 Secret 覆盖最新 RT。暂停 CI 后，把新增或重新授权的记录按 UID 合并到私有状态文件，再恢复运行。
+生成的 JSON 包含 UID、AT、RT、DeviceID 和 ReqSource。已有账号续期状态存放在私有仓库的 `trae_refresh_tokens.json`，不要用初始 Secret 覆盖最新 RT。暂停 CI 后，把新增或重新授权的记录按 UID 合并到私有状态文件，再恢复运行。
 
 原有 `local_auth.py` 仍保留用于已经明确导出的凭证 JSON 的离线导入；它不执行 OAuth 登录。
 
@@ -476,21 +496,15 @@ Settings → Secrets and variables → Actions → New repository secret
 
 | Name | Secret |
 | --- | --- |
-| `TRAE_ACCOUNTS` | 上一步生成的完整 JSON 数组 |
+| `TRAE_ACCOUNTS` | 上一步生成的 UID:AT:RT:DeviceID:ReqSource |
 
 示例（占位值，不可直接运行）：
 
-```json
-[
-  {
-    "uid": "账号UID",
-    "accessToken": "自己的AT",
-    "refreshToken": "自己的RT",
-    "deviceId": "实际的Aha设备号",
-    "req_source": 1
-  }
-]
+```text
+账号UID:自己的AT:自己的RT:实际的Aha设备号:1
 ```
+
+后续新增账号或更换 Token，请选择模式 2 生成 JSON，更新私有仓库的 `trae_refresh_tokens.json`。已有旧版 JSON Secret 仍可使用。
 
 ### 4. 启用并手动验证
 
