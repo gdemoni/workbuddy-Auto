@@ -75,6 +75,25 @@ def validate(accounts):
         devices.add(account["deviceId"])
     return accounts
 
+def load_accounts():
+    if STATE.exists():
+        return validate(json.loads(STATE.read_text(encoding="utf-8")))
+    raw = os.getenv("TRAE_ACCOUNTS", "").strip()
+    if raw.startswith("["):
+        return validate(json.loads(raw))
+    accounts = []
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        fields = line.strip().split(":")
+        if len(fields) != 5 or fields[4] not in ("1", "2"):
+            raise CheckinError("Secret 格式应为 UID:AT:RT:DeviceID:ReqSource")
+        uid, at, rt, device, source = fields
+        accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
+                         "deviceId": device, "req_source": int(source)})
+    return validate(accounts)
+
+
 def post(url, body, headers=None):
     request = Request(url, data=json.dumps(body).encode(), method="POST",
                       headers={"Content-Type": "application/json", "Accept": "application/json",
@@ -216,8 +235,13 @@ def configure():
         if input("继续添加账号？[y/N] ").strip().lower() != "y":
             break
     validate(accounts)
-    print("以下 JSON 含敏感凭证，仅复制到私有仓库 Secret：")
-    print(json.dumps(accounts, ensure_ascii=False, indent=2))
+    print("以下凭证仅复制到私有仓库 Secret：")
+    for account in accounts:
+        fields = [account["uid"], account["accessToken"], account["refreshToken"],
+                  account["deviceId"], str(account["req_source"])]
+        if any(":" in field or "\n" in field or "\r" in field for field in fields):
+            raise CheckinError("凭证包含不支持的分隔符")
+        print(":".join(fields))
 
 def main():
     if sys.argv[1:] == ["--configure"]:
@@ -225,8 +249,7 @@ def main():
         return 0
     if os.getenv("TRAE_PRIVATE_REPO") != "true" or os.getenv("GITHUB_ACTIONS") != "true":
         raise CheckinError("禁止在公开仓库运行")
-    accounts = validate(json.loads(STATE.read_text(encoding="utf-8") if STATE.exists()
-                                   else os.getenv("TRAE_ACCOUNTS", "[]")))
+    accounts = load_accounts()
     if not STATE.exists():
         save(accounts)
     rows = []
