@@ -27,7 +27,7 @@
 
 ```mermaid
 flowchart TD
-    A[导入本机明确导出的凭证] --> B[GitHub Secret]
+    A[本机 OAuth 浏览器授权] --> B[GitHub Secret]
     B --> C[首次生成私有 JSON]
     C --> D[CI 读取账号]
     D --> E{AT 即将过期?}
@@ -55,38 +55,36 @@ AT 负责请求接口，RT 用于续期。Trae 可能同时下发新 RT，因此
 
 使用本仓库模板，务必勾选 Include all branches，并设置新仓库为 Private。创建后将 trae-cn-auto 设置为新仓库默认分支，因为 GitHub 的 schedule 只运行默认分支的工作流。不要在公开模板保存任何真实凭证。
 
-### 2. 本机导入 AT / RT（离线模式）
+### 2. 本机 OAuth 授权（浏览器登录）
 
-本机必须已经拥有通过合法方式明确导出的凭证 JSON，包含 UID、AT 和 RT。脚本离线读取你主动选择的文件，并自动检测本机注册的真实 Aha 设备号。不打开浏览器，不重新登录，不读取或解密客户端受保护的登录存储。
+参考 [trae-cn-provider](https://github.com/JsonLing/trae-cn-provider) 的独立 CLI OAuth 登录方式：在浏览器登录自己的 Trae CN 账号并授权，由登录工具接收本机回调，再将授权结果转换为本项目的账号 JSON。不会解密客户端登录存储。仍需要本机已正常注册的真实 Aha 设备号，脚本沿用原有设备识别逻辑；普通 TRAE CN 对应 `req_source=1`，SOLO CN 对应 `req_source=2`。
 
-> 注意：目前未验证 TRAE 桌面客户端是否提供官方 AT/RT 导出功能。因此仅在已有明确导出文件时可完成本步骤；已登录客户端本身不代表可直接获取 AT/RT。复制桌面端 RT 还可能导致客户端与 CI 的续期相互影响。
+> 此方式采用社区第三方工具（固定源码版本 0.2.12），并非 Trae 官方签到 API；请先查看上游风险声明。OAuth 凭证格式、设备归属、刷新及云端签到兼容性尚未完成真实账号联调。遇到授权失败、缺少字段或设备验证，请停止并检查，不要绕过服务端限制。
 
-导出文件格式示例（占位值，不可直接使用）：
-
-```json
-{"uid":"账号UID","accessToken":"AT","refreshToken":"RT","req_source":1}
-```
-
-普通 TRAE CN 对应 `req_source=1`，SOLO CN 对应 `req_source=2`。
+准备 Git、Node.js 22+（含 npm）及 Python 3.11+。命令会临时下载固定版本、安装依赖、执行 OAuth 登录并清理临时文件。仅在可信个人电脑上运行。
 
 <details>
-<summary><strong>🍎 macOS 获取命令（首次配置）</strong></summary>
+<summary><strong>🍎 macOS 获取命令（首次配置 / 生成 JSON）</strong></summary>
 
-安装 Python 3.11+，打开 macOS 终端，完整复制粘贴下面的代码块并回车。无需 Git、无需下载项目；临时脚本会自动清理。
+打开终端，复制完整代码块，首次配置选择 1，后续新增或重新授权账号选择 2。
 
 ```bash
 (
+  set -e
   umask 077
-  tmp=$(mktemp -t trae-cn-auth) || exit 1
-  trap 'rm -f "$tmp"' EXIT
-  cat > "$tmp" <<'TRAE_PY'
-#!/usr/bin/env python3
-"""Import an explicitly exported local Trae CN credential JSON.
-No network, browser, or protected credential-store access.
-"""
+  work=$(mktemp -d -t trae-cn-oauth)
+  trap 'rm -rf "$work"' EXIT
+  git init -q "$work/provider"
+  git -C "$work/provider" fetch -q --depth=1 https://github.com/JsonLing/trae-cn-provider.git c9bb0b4052618e4881470b197c0b766628d4239f
+  git -C "$work/provider" checkout -q --detach FETCH_HEAD
+  (cd "$work/provider" && npm ci --omit=dev --ignore-scripts)
+  export TRAE_PROVIDER_DIR="$work/provider"
+  cat > "$work/setup.py" <<'TRAE_PY'
 import json
 import os
 import platform
+import subprocess
+import tempfile
 import re
 from pathlib import Path
 
@@ -167,7 +165,7 @@ def required_string(record, *keys):
         value = record.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
-        if key in ("uid", "UserID", "userId", "user_id") and type(value) is int:
+        if key in ("uid", "UserID", "userID", "userId", "user_id") and type(value) is int:
             return str(value)
     raise CheckinError("导出文件缺少字段：" + keys[0])
 
@@ -190,28 +188,40 @@ def read_export(path):
 def main():
     if os.getenv("GITHUB_ACTIONS") == "true":
         raise CheckinError("本工具仅供本机交互运行")
-    print("此工具离线导入你主动导出的 Trae CN 凭证 JSON，不会打开浏览器。")
+    provider = Path(os.environ["TRAE_PROVIDER_DIR"])
+    mode = input("输出用途（1=首次配置 Secret，2=后续生成 JSON）：").strip()
+    if mode not in ("1", "2"):
+        raise CheckinError("输出用途无效")
     accounts = []
     while True:
-        path = input("请填写已经合法导出的凭证 JSON 文件路径：").strip().strip('"').strip("'")
-        if not path:
-            raise CheckinError("没有提供导出文件，无法获取 AT / RT")
-        for item in read_export(Path(path).expanduser()):
-            src = item.get("req_source")
-            if src not in CLIENTS:
-                src = int(input("客户端类型（1=TRAE CN, 2=SOLO CN）：").strip())
-            if src not in CLIENTS:
-                raise CheckinError("客户端类型无效")
-            uid = required_string(item, "uid", "UserID", "userId", "user_id")
-            if uid in {a["uid"] for a in accounts}:
-                raise CheckinError("账号 UID 重复")
-            at = required_string(item, "accessToken", "AccessToken", "Token", "access_token")
+        src = int(input("客户端类型（1=TRAE CN, 2=SOLO CN）：").strip())
+        if src not in CLIENTS:
+            raise CheckinError("客户端类型无效")
+        device, _ = select_device({a["deviceId"] for a in accounts}, src)
+        with tempfile.TemporaryDirectory(prefix="trae-oauth-") as cred_dir:
+            env = dict(os.environ, TRAE_PROXY_CRED_DIR=cred_dir)
+            print("请在浏览器授权自己的 Trae 中国版账号；不同账号请先切换登录。")
+            result = subprocess.run(
+                ["node", "src/cli.js", "login", "--authorize-host", "https://www.trae.cn"],
+                cwd=provider, env=env, check=False)
+            if result.returncode:
+                raise CheckinError("OAuth 授权失败，请检查浏览器登录状态")
+            path = Path(cred_dir) / "credentials.json"
+            if not path.is_file():
+                raise CheckinError("OAuth 未生成凭证文件，请勿使用旧凭证")
+            records = read_export(path)
+            if len(records) != 1:
+                raise CheckinError("本次授权应只对应一个账号")
+            item = records[0]
+            uid = required_string(item, "uid", "UserID", "userID", "userId", "user_id")
+            at = required_string(item, "accessToken", "AccessToken", "Token", "token", "access_token")
             rt = required_string(item, "refreshToken", "RefreshToken", "refresh_token")
-            device, _ = select_device({a["deviceId"] for a in accounts}, src)
+            if uid in {a["uid"] for a in accounts}:
+                raise CheckinError("账号 UID 重复，请切换浏览器账号")
             accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
                              "deviceId": device, "req_source": src})
-            print("已导入账号 UID 尾号：" + uid[-6:])
-        if input("继续导入其他账号？[y/N] ").strip().lower() != "y":
+            print("已授权账号 UID 尾号：" + uid[-6:])
+        if input("继续授权其他账号？[y/N] ").strip().lower() != "y":
             break
     print("以下 JSON 仅用于自己的私有运行仓库，请勿分享：")
     print(json.dumps(accounts, ensure_ascii=False, indent=2))
@@ -225,38 +235,47 @@ if __name__ == "__main__":
     except CheckinError as error:
         print("配置失败：" + str(error))
         raise SystemExit(1)
-    except (OSError, ValueError):
-        print("配置失败：请检查导出文件及输入")
+    except (OSError, ValueError, KeyError):
+        print("配置失败：请检查依赖、授权结果或输入")
         raise SystemExit(1)
 TRAE_PY
-  python3 "$tmp"
+  python3 "$work/setup.py"
 )
 ```
-
-1. 输入自己已经明确导出的 JSON 文件路径（可将文件拖到终端）。
-2. 如果文件未包含客户端类型，选择 1 或 2。
-3. 脚本自动读取真实设备号；只有多个可用设备时需选择序号。
-4. 核对账号 UID 尾号，可以继续导入其他账号。
-5. 复制终端最终输出的完整 JSON 到私有仓库的 `TRAE_ACCOUNTS` Secret。
 
 </details>
 
 <details>
-<summary><strong>🪟 Windows 获取命令（首次配置）</strong></summary>
+<summary><strong>🪟 Windows 获取命令（首次配置 / 生成 JSON）</strong></summary>
 
-安装 Python 3.11+，打开 Windows PowerShell，完整复制粘贴下面的代码块并回车。无需 Git、无需下载项目；临时脚本会自动清理。
+打开 PowerShell，复制完整代码块，首次配置选择 1，后续新增或重新授权账号选择 2。
 
 ```powershell
-$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("trae-cn-auth-" + [guid]::NewGuid().ToString("N") + ".py")
+$ErrorActionPreference = "Stop"
+$work = Join-Path ([System.IO.Path]::GetTempPath()) ("trae-cn-oauth-" + [guid]::NewGuid().ToString("N"))
+$provider = Join-Path $work "provider"
+$oldProvider = $env:TRAE_PROVIDER_DIR
 try {
+    New-Item -ItemType Directory -Path $work | Out-Null
+    git init -q $provider
+    if ($LASTEXITCODE -ne 0) { throw "Git 初始化失败" }
+    git -C $provider fetch -q --depth=1 https://github.com/JsonLing/trae-cn-provider.git c9bb0b4052618e4881470b197c0b766628d4239f
+    if ($LASTEXITCODE -ne 0) { throw "下载 OAuth 工具失败" }
+    git -C $provider checkout -q --detach FETCH_HEAD
+    if ($LASTEXITCODE -ne 0) { throw "切换固定版本失败" }
+    Push-Location $provider
+    try {
+        npm.cmd ci --omit=dev --ignore-scripts
+        if ($LASTEXITCODE -ne 0) { throw "安装依赖失败" }
+    } finally { Pop-Location }
+    $env:TRAE_PROVIDER_DIR = $provider
+    $script = Join-Path $work "setup.py"
 @'
-#!/usr/bin/env python3
-"""Import an explicitly exported local Trae CN credential JSON.
-No network, browser, or protected credential-store access.
-"""
 import json
 import os
 import platform
+import subprocess
+import tempfile
 import re
 from pathlib import Path
 
@@ -337,7 +356,7 @@ def required_string(record, *keys):
         value = record.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
-        if key in ("uid", "UserID", "userId", "user_id") and type(value) is int:
+        if key in ("uid", "UserID", "userID", "userId", "user_id") and type(value) is int:
             return str(value)
     raise CheckinError("导出文件缺少字段：" + keys[0])
 
@@ -360,28 +379,40 @@ def read_export(path):
 def main():
     if os.getenv("GITHUB_ACTIONS") == "true":
         raise CheckinError("本工具仅供本机交互运行")
-    print("此工具离线导入你主动导出的 Trae CN 凭证 JSON，不会打开浏览器。")
+    provider = Path(os.environ["TRAE_PROVIDER_DIR"])
+    mode = input("输出用途（1=首次配置 Secret，2=后续生成 JSON）：").strip()
+    if mode not in ("1", "2"):
+        raise CheckinError("输出用途无效")
     accounts = []
     while True:
-        path = input("请填写已经合法导出的凭证 JSON 文件路径：").strip().strip('"').strip("'")
-        if not path:
-            raise CheckinError("没有提供导出文件，无法获取 AT / RT")
-        for item in read_export(Path(path).expanduser()):
-            src = item.get("req_source")
-            if src not in CLIENTS:
-                src = int(input("客户端类型（1=TRAE CN, 2=SOLO CN）：").strip())
-            if src not in CLIENTS:
-                raise CheckinError("客户端类型无效")
-            uid = required_string(item, "uid", "UserID", "userId", "user_id")
-            if uid in {a["uid"] for a in accounts}:
-                raise CheckinError("账号 UID 重复")
-            at = required_string(item, "accessToken", "AccessToken", "Token", "access_token")
+        src = int(input("客户端类型（1=TRAE CN, 2=SOLO CN）：").strip())
+        if src not in CLIENTS:
+            raise CheckinError("客户端类型无效")
+        device, _ = select_device({a["deviceId"] for a in accounts}, src)
+        with tempfile.TemporaryDirectory(prefix="trae-oauth-") as cred_dir:
+            env = dict(os.environ, TRAE_PROXY_CRED_DIR=cred_dir)
+            print("请在浏览器授权自己的 Trae 中国版账号；不同账号请先切换登录。")
+            result = subprocess.run(
+                ["node", "src/cli.js", "login", "--authorize-host", "https://www.trae.cn"],
+                cwd=provider, env=env, check=False)
+            if result.returncode:
+                raise CheckinError("OAuth 授权失败，请检查浏览器登录状态")
+            path = Path(cred_dir) / "credentials.json"
+            if not path.is_file():
+                raise CheckinError("OAuth 未生成凭证文件，请勿使用旧凭证")
+            records = read_export(path)
+            if len(records) != 1:
+                raise CheckinError("本次授权应只对应一个账号")
+            item = records[0]
+            uid = required_string(item, "uid", "UserID", "userID", "userId", "user_id")
+            at = required_string(item, "accessToken", "AccessToken", "Token", "token", "access_token")
             rt = required_string(item, "refreshToken", "RefreshToken", "refresh_token")
-            device, _ = select_device({a["deviceId"] for a in accounts}, src)
+            if uid in {a["uid"] for a in accounts}:
+                raise CheckinError("账号 UID 重复，请切换浏览器账号")
             accounts.append({"uid": uid, "accessToken": at, "refreshToken": rt,
                              "deviceId": device, "req_source": src})
-            print("已导入账号 UID 尾号：" + uid[-6:])
-        if input("继续导入其他账号？[y/N] ").strip().lower() != "y":
+            print("已授权账号 UID 尾号：" + uid[-6:])
+        if input("继续授权其他账号？[y/N] ").strip().lower() != "y":
             break
     print("以下 JSON 仅用于自己的私有运行仓库，请勿分享：")
     print(json.dumps(accounts, ensure_ascii=False, indent=2))
@@ -395,40 +426,45 @@ if __name__ == "__main__":
     except CheckinError as error:
         print("配置失败：" + str(error))
         raise SystemExit(1)
-    except (OSError, ValueError):
-        print("配置失败：请检查导出文件及输入")
+    except (OSError, ValueError, KeyError):
+        print("配置失败：请检查依赖、授权结果或输入")
         raise SystemExit(1)
-'@ | Set-Content -LiteralPath $tmp -Encoding UTF8
+'@ | Set-Content -LiteralPath $script -Encoding UTF8
     if (Get-Command py -ErrorAction SilentlyContinue) {
-        py -3 $tmp
+        py -3 $script
     } else {
-        python $tmp
+        python $script
     }
+    if ($LASTEXITCODE -ne 0) { throw "配置失败" }
 } finally {
-    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    $env:TRAE_PROVIDER_DIR = $oldProvider
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 ```
 
-离线导入步骤与 macOS 一致。
-
 </details>
+
+授权后确认客户端类型与账号对应；仅在检测到多个可用真实设备时选择设备序号。核对 UID 尾号，按提示选择是否继续授权其他账号。首次配置时复制最终完整 JSON 到私有仓库的 `TRAE_ACCOUNTS` Secret。不要将真实凭证发到公开仓库、Issue 或聊天中。
 
 <details>
 <summary><strong>🔄 后续维护：生成 JSON 文件内容</strong></summary>
 
-再次完整复制并执行对应系统的上述代码块，导入新账号的凭证 JSON 后复制输出。已有账号续期状态存放在私有仓库的 `trae_refresh_tokens.json`，不要用初始 Secret 覆盖最新 RT。暂停 CI 后，把新增或重新授权的记录按 UID 合并到私有状态文件，再恢复运行。
+- **macOS：** 再次完整执行上面的 macOS 代码块，选择 2。
+- **Windows：** 再次完整执行上面的 Windows PowerShell 代码块，选择 2。
 
-已下载项目的用户也可以直接运行 `local_auth.py`，它同样离线读取指定的 JSON 并自动识别设备号。
+生成的 JSON 字段与首次配置相同。已有账号续期状态存放在私有仓库的 `trae_refresh_tokens.json`，不要用初始 Secret 覆盖最新 RT。暂停 CI 后，把新增或重新授权的记录按 UID 合并到私有状态文件，再恢复运行。
+
+原有 `local_auth.py` 仍保留用于已经明确导出的凭证 JSON 的离线导入；它不执行 OAuth 登录。
 
 </details>
 
 <details>
-<summary><strong>🛠 常见导入问题</strong></summary>
+<summary><strong>🛠 常见授权问题</strong></summary>
 
-- 找不到设备号：先正常打开并登录 Trae 客户端，确认已完成设备注册；脚本不会要求手动输入设备号；若仍未检测到，请确认使用的是中国版并重新登录客户端后再试。
-- 没有导出 JSON：本工具无法凭空获得 AT / RT；需先通过合法、受支持的方式取得凭证。
-- 导入文件缺少字段：确认文件包含 UID、AT、RT；不要分享含有 Token 的文件或终端输出。
-- 本机配置成功不代表云端一定能够签到，首次请手动运行 Actions 验证。
+- 浏览器登录失败：确认使用 Trae CN 消费版对应账号，重新授权；没有完成回调时不会生成 JSON。
+- 找不到设备号：先正常打开并登录 Trae 客户端，确认设备已注册；脚本不会生成或伪造设备号。
+- 凭证文件缺少 UID、AT 或 RT：停止配置，检查上游 OAuth 工具版本与授权结果，不要分享凭证文件。
+- 本机授权成功不代表云端一定能签到，首次请手动运行 Actions 验证。
 
 </details>
 
