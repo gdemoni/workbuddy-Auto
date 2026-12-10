@@ -23,10 +23,14 @@ class CheckinError(Exception):
 class ExpiredToken(CheckinError):
     pass
 
+class StateWriteError(CheckinError):
+    pass
+
 def claims(token):
     try:
         raw = token.split(".")[1]
-        return json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+        payload = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+        return payload if isinstance(payload, dict) else {}
     except Exception:
         return {}
 
@@ -37,12 +41,19 @@ def uid_from(token):
         return str(next((obj[k] for k in ("id", "UserID", "userId", "uid") if obj.get(k)), ""))
     return ""
 
-def expiry(account):
+def timestamp(value):
     try:
-        value = int(account.get("expiresAt") or claims(account["accessToken"]).get("exp") or 0)
-        return value // 1000 if value > 10**12 else value
-    except (ValueError, TypeError):
+        if isinstance(value, bool):
+            return 0
+        number = int(value)
+        return max(0, number // 1000 if number >= 10**12 else number)
+    except (ValueError, TypeError, OverflowError):
         return 0
+
+def expiry(account):
+    candidates = (timestamp(account.get("expiresAt")),
+                  timestamp(claims(account["accessToken"]).get("exp")))
+    return min((value for value in candidates if value > 0), default=0)
 
 def validate(accounts):
     if not isinstance(accounts, list) or not accounts:
@@ -56,7 +67,7 @@ def validate(accounts):
                 raise CheckinError("缺少账号字段 " + key)
         if not re.fullmatch(r"[0-9]{12,20}", account["deviceId"]):
             raise CheckinError("deviceId 必须是真实注册的 Aha 设备号")
-        if account.get("req_source") not in CLIENTS:
+        if type(account.get("req_source")) is not int or account["req_source"] not in CLIENTS:
             raise CheckinError("req_source 必须为 1 或 2")
         if account["uid"] in uids or account["deviceId"] in devices:
             raise CheckinError("UID 或设备号重复，请按实际账号配置")
@@ -86,9 +97,15 @@ def post(url, body, headers=None):
 def git(*args):
     result = subprocess.run(["git", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if result.returncode:
-        raise CheckinError("凭证状态 Git 写回失败，暂停并检查仓库权限")
+        raise StateWriteError("凭证状态 Git 写回失败，暂停并检查仓库权限")
 
 def save(accounts):
+    try:
+        _save(accounts)
+    except (OSError, KeyError):
+        raise StateWriteError("凭证状态写回失败，暂停并检查仓库权限") from None
+
+def _save(accounts):
     if os.getenv("TRAE_PRIVATE_REPO") != "true" or os.getenv("GITHUB_ACTIONS") != "true":
         raise CheckinError("只允许在私有 Actions 运行仓库写入凭证")
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=".", delete=False) as file:
@@ -105,24 +122,30 @@ def save(accounts):
         git("commit", "-m", "chore: update Trae account state [skip ci]", "--", str(STATE))
         git("push", "origin", "HEAD:" + os.environ["GITHUB_REF"])
     elif changed != 0:
-        raise CheckinError("无法检查凭证状态变更")
+        raise StateWriteError("无法检查凭证状态变更，停止后续账号")
 
 def refresh(account, accounts):
     result = post(EXCHANGE, {"ClientID": CLIENTS[account["req_source"]],
                              "ClientSecret": "-", "UserID": account["uid"],
                              "RefreshToken": account["refreshToken"]})
     data = result.get("Result") or result.get("data") or {}
+    if not isinstance(data, dict):
+        raise CheckinError("续期响应格式异常")
     token = data.get("Token") or data.get("AccessToken")
     if not isinstance(token, str) or not token:
         raise CheckinError("RT 续期失败；可能需要重新登录")
     new_uid = uid_from(token)
     if new_uid and new_uid != account["uid"]:
         raise CheckinError("续期响应账号不匹配")
-    account["accessToken"] = token
-    account["refreshToken"] = data.get("RefreshToken") or account["refreshToken"]
-    account["expiresAt"] = data.get("TokenExpireAt") or claims(token).get("exp") or 0
-    if not account["expiresAt"] and data.get("TokenExpireDuration"):
-        account["expiresAt"] = int(time.time()) + int(data["TokenExpireDuration"])
+    next_rt = data.get("RefreshToken") or account["refreshToken"]
+    if not isinstance(next_rt, str) or not next_rt.strip():
+        raise CheckinError("续期响应 RT 格式异常")
+    expires_at = expiry({"accessToken": token, "expiresAt": data.get("TokenExpireAt")})
+    if not expires_at:
+        duration = timestamp(data.get("TokenExpireDuration"))
+        if duration:
+            expires_at = int(time.time()) + duration
+    account.update(accessToken=token, refreshToken=next_rt, expiresAt=expires_at)
     save(accounts)
     print("Token 已续期并回写")
 
@@ -149,11 +172,14 @@ def checked(data):
 
 def checkin(account, accounts):
     expires = expiry(account)
-    if expires and expires < time.time() + 7200:
+    refreshed = bool(expires and expires <= time.time() + 7200)
+    if refreshed:
         refresh(account, accounts)
     try:
         status = request_checkin(account, "status")
     except ExpiredToken:
+        if refreshed:
+            raise CheckinError("续期后认证仍失败；停止本次请求并检查授权") from None
         refresh(account, accounts)
         status = request_checkin(account, "status")
     state = checked(status)
@@ -211,7 +237,7 @@ def main():
             message = "失败：" + str(error)
             print(f"账号 {index}: {message}")
             rows.append(message)
-            if "写回失败" in message:
+            if isinstance(error, StateWriteError):
                 break
             continue
         print(f"账号 {index}: {message}")
