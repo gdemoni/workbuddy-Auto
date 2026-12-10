@@ -57,7 +57,7 @@ AT 负责请求接口，RT 用于续期。Trae 可能同时下发新 RT，因此
 
 ### 2. 本机 OAuth 授权（浏览器登录）
 
-参考 [trae-cn-provider](https://github.com/JsonLing/trae-cn-provider) 的独立 CLI OAuth 登录方式：在浏览器登录自己的 Trae CN 账号并授权，由登录工具接收本机回调，再将授权结果转换为本项目的账号 JSON。不会解密客户端登录存储。仍需要本机已正常注册的真实 Aha 设备号，脚本沿用原有设备识别逻辑；普通 TRAE CN 对应 `req_source=1`，SOLO CN 对应 `req_source=2`。
+使用独立 CLI OAuth 登录：在浏览器登录自己的 Trae CN 账号并授权，由登录工具接收本机回调，再将授权结果转换为本项目的账号 JSON。不会解密客户端登录存储。仍需要本机已正常注册的真实 Aha 设备号，脚本自动识别设备信息；普通 TRAE CN 对应 `req_source=1`，SOLO CN 对应 `req_source=2`。
 
 > 此方式采用社区第三方工具（固定源码版本 0.2.12），并非 Trae 官方签到 API；请先查看上游风险声明。OAuth 凭证格式、设备归属、刷新及云端签到兼容性尚未完成真实账号联调。遇到授权失败、缺少字段或设备验证，请停止并检查，不要绕过服务端限制。
 
