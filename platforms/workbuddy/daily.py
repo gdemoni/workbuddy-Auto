@@ -179,8 +179,8 @@ INFO_BACKUP = os.path.join(os.path.expanduser("~"), "AppData", "Local", "CodeBud
 # ---------- 账号 ----------
 # ---------- Token 自动续期（内联实现，无需外部文件） ----------
 REFRESH_URL = "https://copilot.tencent.com/v2/plugin/auth/token/refresh"
-REFRESH_STORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wb_refresh_tokens.json")
-TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "WORKBUDDY_ACCESS_TOKEN.txt")
+REFRESH_STORE = os.path.join(str(Path(__file__).resolve().parents[2]), "wb_refresh_tokens.json")
+TOKEN_FILE = os.path.join(str(Path(__file__).resolve().parents[2]), "WORKBUDDY_ACCESS_TOKEN.txt")
 
 
 
