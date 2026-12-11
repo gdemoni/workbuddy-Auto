@@ -60,7 +60,13 @@ Use this template → Create a new repository
 
 **1. 获取 Token**
 
-安装并登录 WorkBuddy，按系统复制命令运行，输入当前账号手机号。
+先安装并登录 WorkBuddy，运行命令时输入当前登录账号的手机号。
+
+命令只读取本机认证文件，不修改客户端登录状态、不发送网络请求；加密字段通过本机 WorkBuddy 客户端运行时处理。获取成功不代表凭证已经通过服务端验证。
+
+**首次配置：获取 `手机号:AT:RT`**
+
+仅在首次配置 GitHub Secret 时使用：按系统选择下方一段命令，复制输出的完整一行 `手机号:AT:RT`，填入第 3 步的 `WORKBUDDY_REFRESH_TOKEN`（不要省略手机号或分隔符）。
 
 <details>
 <summary><strong>🍎 macOS 获取命令（首次配置）</strong></summary>
@@ -377,25 +383,12 @@ process.stdin.on('end', () => {
 
 </details>
 
-**2. 配置 Secret**
+**后续维护：生成 JSON 文件内容**
 
-`Settings → Secrets and variables → Actions → New repository secret`
-
-- Name：`WORKBUDDY_REFRESH_TOKEN`
-- Secret：首次配置输出的 `手机号:AT:RT`（多账号每行一个）。
-
-**3. 启动签到**
-
-`Settings → Actions → General → Workflow permissions`，选择 `Read and write permissions` 并保存。
-
-`Actions → Daily → Run workflow`，查看签到结果。
-
-**后续新增或更新账号**
-
-登录目标账号，运行对应 JSON 命令，暂停工作流后按手机号合并到私有仓库的 `wb_refresh_tokens.json`，保留其他账号，再恢复运行。
+仅在新增或更新账号时使用：登录目标账号，按系统运行下方命令，输出完整 JSON。暂停工作流，按手机号将记录合并至私有仓库的 `wb_refresh_tokens.json`，保留其他账号，再恢复运行。**不要将 JSON 填入首次配置的 Secret。**
 
 <details>
-<summary><strong>🍎 macOS 生成 JSON 命令</strong></summary>
+<summary><strong>🍎 macOS 生成 JSON 命令（后续维护）</strong></summary>
 
 打开终端，完整复制运行。
 
@@ -562,7 +555,7 @@ PY
 </details>
 
 <details>
-<summary><strong>🪟 Windows 生成 JSON 命令</strong></summary>
+<summary><strong>🪟 Windows 生成 JSON 命令（后续维护）</strong></summary>
 
 打开 PowerShell，完整复制运行。
 
@@ -740,6 +733,19 @@ process.stdin.on('end', () => {
 
 > 获取失败时，先确认客户端已登录；如遇解密或运行时错误，检查版本兼容性。
 
+
+**2. 配置 Secret**
+
+`Settings → Secrets and variables → Actions → New repository secret`
+
+- Name：`WORKBUDDY_REFRESH_TOKEN`
+- Secret：首次配置输出的 `手机号:AT:RT`（多账号每行一个）。
+
+**3. 启动签到**
+
+`Settings → Actions → General → Workflow permissions`，选择 `Read and write permissions` 并保存。
+
+`Actions → Daily → Run workflow`，查看签到结果。
 </details>
 
 <details>
@@ -747,7 +753,10 @@ process.stdin.on('end', () => {
 
 **1. 获取 Token**
 
-安装并登录 Qoder CN，复制对应命令，输入手机号；选择 `1` 首次配置，`2` 生成 JSON。
+先安装并登录 Qoder CN，按系统运行命令，输入当前账号手机号。命令读取本机已有的授权信息，获取成功不代表服务端验证成功。
+
+- **首次配置（选择 `1`）：** 输出 `手机号:AT:RT`，完整复制一行到第 3 步的 `QODER_REFRESH_TOKEN`。
+- **后续维护（选择 `2`）：** 输出 JSON，用于更新 `qoder_refresh_tokens.json`，不填入首次配置的 Secret。
 
 <details>
 <summary><strong>🍎 macOS 获取命令</strong></summary>
@@ -882,7 +891,10 @@ if ($mode -eq "1") {
 
 **1. 获取 Token**
 
-安装并登录 TRAE CN；准备 Git、Node.js 22+、Python 3.11+。运行对应命令，选择 `1` 首次配置或 `2` 生成 JSON，随后在浏览器完成 OAuth 授权。
+先安装并登录 TRAE CN，准备 Git、Node.js 22+、Python 3.11+。命令通过浏览器 OAuth 授权获取本人凭证，并识别真实已注册的设备；不解密客户端登录存储。
+
+- **首次配置（选择 `1`）：** 完成网页授权后输出 `UID:AT:RT:DeviceID:ReqSource`，完整复制一行到第 3 步的 `TRAE_ACCOUNTS`。
+- **后续维护（选择 `2`）：** 输出 JSON，用于更新 `trae_refresh_tokens.json`，不填入首次配置的 Secret。
 
 <details>
 <summary><strong>🍎 macOS 获取命令</strong></summary>
@@ -1259,7 +1271,7 @@ if __name__ == "__main__":
 
 **1. 获取 AK / SK**
 
-Windows 和 macOS 操作一致，无需命令。
+Windows 和 macOS 均通过华为云官方控制台创建长期访问密钥（AK/SK），无需运行命令。将获取的 AK/SK 按下方 JSON 格式填入第 3 步的 `CODEARTS_ACCOUNTS`。
 
 1. 打开 [华为云管理控制台](https://console.huaweicloud.com/)。
 2. 账号 → 我的凭证 → 访问密钥 → 新增访问密钥。
