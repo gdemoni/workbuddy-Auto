@@ -53,25 +53,19 @@ Use this template → Create a new repository
 
 ### 2. 获取 Token（配置教程）
 
-只需展开需要使用的平台，选择自己的操作系统，并按教程获取本人账号授权凭证。不同平台独立配置，无需全部配置。请勿公开实际 Token 或访问密钥。
+展开所需平台，按步骤操作即可。真实凭证仅放入自己的私有运行仓库，不要公开。
 
 <details>
 <summary>🌱 WorkBuddy（点击展开）</summary>
 
-先在电脑上安装并登录 WorkBuddy，进入主界面后再运行对应命令。按提示填写**当前登录账号的手机号**。
+**1. 获取 Token**
 
-以下四段命令均可**独立运行**，自行读取并处理本机凭据，不依赖其他命令或剪贴板已有内容。支持明文及受支持的 `$wbEncrypted / suite 1` 加密字段；其他客户端版本可能需要进一步适配。
-
-命令只读取认证文件，不修改客户端登录状态、不发送网络请求。加密字段通过本机 WorkBuddy 客户端运行时处理。提取成功不代表已通过服务端有效性验证。
-
-##### 首次配置：获取 手机号:AT:RT
-
-仅在首次配置 GitHub Secret 时，按系统选择下面一段命令。输出格式为 `手机号:AT:RT`，复制完整一行到第 3 步的 `WORKBUDDY_REFRESH_TOKEN`。
+安装并登录 WorkBuddy，按系统复制命令运行，输入当前账号手机号。
 
 <details>
 <summary><strong>🍎 macOS 获取命令（首次配置）</strong></summary>
 
-打开 Terminal，确认有 Python 3。完整复制代码块，包含第一行 `python3 - <<'PY'` 和最后一行 `PY`。
+打开终端（需 Python 3）。
 
 ```bash
 python3 - <<'PY'
@@ -232,9 +226,10 @@ PY
 <details>
 <summary><strong>🪟 Windows 获取命令（首次配置）</strong></summary>
 
-打开 **PowerShell（不是 CMD）**，完整复制代码块运行。不需要另装 Python 或 Node.js。成功后显示完整一行并尝试复制到剪贴板。
+打开 PowerShell（不是 CMD）。
 
-```param([string]$Phone)
+```powershell
+param([string]$Phone)
 
 $ErrorActionPreference = "Stop"
 try {
@@ -382,14 +377,27 @@ process.stdin.on('end', () => {
 
 </details>
 
-##### 后续维护：生成 JSON 文件内容
+**2. 配置 Secret**
 
-添加或更新账号时，再按系统选择下面一段命令。输出为完整 JSON，用于编辑私有仓库中的 `wb_refresh_tokens.json`，不要填入首次配置的 Secret。
+`Settings → Secrets and variables → Actions → New repository secret`
+
+- Name：`WORKBUDDY_REFRESH_TOKEN`
+- Secret：首次配置输出的 `手机号:AT:RT`（多账号每行一个）。
+
+**3. 启动签到**
+
+`Settings → Actions → General → Workflow permissions`，选择 `Read and write permissions` 并保存。
+
+`Actions → Daily → Run workflow`，查看签到结果。
+
+**后续新增或更新账号**
+
+登录目标账号，运行对应 JSON 命令，暂停工作流后按手机号合并到私有仓库的 `wb_refresh_tokens.json`，保留其他账号，再恢复运行。
 
 <details>
-<summary><strong>🍎 macOS 生成 JSON 命令（后续维护）</strong></summary>
+<summary><strong>🍎 macOS 生成 JSON 命令</strong></summary>
 
-打开 Terminal，完整复制代码块运行。这段命令可独立执行，不需要先运行首次配置命令。
+打开终端，完整复制运行。
 
 ```bash
 python3 - <<'PY'
@@ -554,11 +562,12 @@ PY
 </details>
 
 <details>
-<summary><strong>🪟 Windows 生成 JSON 命令（后续维护）</strong></summary>
+<summary><strong>🪟 Windows 生成 JSON 命令</strong></summary>
 
-打开 PowerShell，完整复制代码块运行。这段命令可独立执行，不读取剪贴板；成功后显示 JSON 并尝试复制到剪贴板。
+打开 PowerShell，完整复制运行。
 
-```param([string]$Phone)
+```powershell
+param([string]$Phone)
 
 $ErrorActionPreference = "Stop"
 try {
@@ -713,7 +722,10 @@ process.stdin.on('end', () => {
 
 </details>
 
-JSON 输出示例：
+<details>
+<summary><strong>JSON 格式示例</strong></summary>
+
+仅为示例，请勿公开实际凭证。
 
 ```json
 {
@@ -724,46 +736,23 @@ JSON 输出示例：
 }
 ```
 
-> 编辑多账号文件时，只添加或替换对应手机号节点，保留其他账号。`updated` 由签到脚本刷新成功后维护。
->
-> 找不到认证文件时，请先确认桌面端已登录。`KEY_MISMATCH` 表示客户端与凭据不匹配；`RUNTIME_UNAVAILABLE` 或 `DECRYPT_FAILED` 时需检查客户端路径、版本及格式支持。反馈错误时不要公开真实 Token。
+</details>
 
-##### 配置 GitHub Secret
-
-进入私有仓库：Settings → Secrets and variables → Actions → New repository secret。
-
-- Name：WORKBUDDY_REFRESH_TOKEN
-- Secret：上方首次配置命令输出的完整一行（手机号:AT:RT）；多个账号每行一个。
-- 如需微信通知，可另建 PUSHPLUS_TOKEN（可选）。
-
-##### 启用并验证签到
-
-1. Settings → Actions → General → Workflow permissions，选择 Read and write permissions 并保存。
-2. Actions → Daily → Run workflow，选择包含该工作流的运行分支，点击运行。
-3. 查看日志中的签到、领奖及积分变化结果。确认成功后由定时工作流运行。
-
-##### 后续新增或更换账号
-
-运行上方对应系统的 JSON 命令，在私有仓库的 wb_refresh_tokens.json 中按手机号合并或替换对应记录，保留其他账号。暂停工作流再更新，完成后恢复运行并手动验证。
+> 获取失败时，先确认客户端已登录；如遇解密或运行时错误，检查版本兼容性。
 
 </details>
 
 <details>
 <summary>🟠 Qoder CN（点击展开）</summary>
 
-在电脑上安装并登录 Qoder CN，按自己的系统选择下面一段命令，完整复制到终端运行。
+**1. 获取 Token**
 
-按提示输入当前账号的手机号，然后选择：
-
-- `1`：首次配置
-- `2`：后续添加或更新账号
-
-首次使用请选择 `1`，复制终端输出的完整一行。
+安装并登录 Qoder CN，复制对应命令，输入手机号；选择 `1` 首次配置，`2` 生成 JSON。
 
 <details>
-<summary><strong>🍎 macOS 获取命令（首次配置 / 后续维护）</strong></summary>
+<summary><strong>🍎 macOS 获取命令</strong></summary>
 
-打开「终端（Terminal）」，确认已安装 Python 3。复制下面整段命令运行；若弹出钥匙串授权提示，确认来自刚运行的命令后允许。
+打开终端（需 Python 3）。如提示钥匙串授权，仅确认可信命令后允许。
 
 ```bash
 python3 - <<'PY'
@@ -819,9 +808,9 @@ PY
 </details>
 
 <details>
-<summary><strong>🪟 Windows 获取命令（首次配置 / 后续维护）</strong></summary>
+<summary><strong>🪟 Windows 获取命令</strong></summary>
 
-打开 PowerShell 7.4 或以上版本（不是 CMD），完整复制下面代码运行。
+使用 PowerShell 7.4+。
 
 ```powershell
 $ErrorActionPreference = "Stop"
@@ -871,40 +860,34 @@ if ($mode -eq "1") {
 
 </details>
 
-> 如果提示找不到登录态，请先登录 Qoder CN 后重试。不要分享终端输出的 Token。
+**2. 配置 Secret**
 
-##### 配置 GitHub Secret
+`Settings → Secrets and variables → Actions → New repository secret`
 
-进入私有仓库：Settings → Secrets and variables → Actions → New repository secret。
+- Name：`QODER_REFRESH_TOKEN`
+- Secret：选择 `1` 输出的完整一行。
 
-- Name：QODER_REFRESH_TOKEN
-- Secret：上方命令选择 1 后输出的完整一行。
+**3. 启动签到**
 
-##### 启用并验证签到
+`Settings → Actions → General → Workflow permissions`，选择 `Read and write permissions` 并保存。
 
-1. Settings → Actions → General → Workflow permissions，选择 Read and write permissions 并保存。
-2. Actions → Qoder CN Daily → Run workflow，选择包含该工作流的运行分支，点击运行。
-3. 查看日志确认账号数量和领奖结果。首次运行会生成 qoder_refresh_tokens.json，后续按计划自动运行。
+`Actions → Qoder CN Daily → Run workflow`，查看签到结果。
 
-##### 后续新增或更换账号
-
-登录目标账号，运行上方命令选择 2，生成 JSON。暂停工作流后按手机号合并到私有仓库的 qoder_refresh_tokens.json；更换已有账号时替换 access_token 和 refresh_token，删除旧 expires（如有），其余账号保持不变。保存后恢复工作流并手动验证。
+**后续维护：** 选择 `2` 生成 JSON，暂停工作流后按手机号合并到 `qoder_refresh_tokens.json`；更新账号时删除旧 `expires`（如有），再恢复运行。
 
 </details>
 
 <details>
 <summary>🔵 TRAE CN（点击展开）</summary>
 
-使用独立 CLI OAuth 登录：在浏览器登录自己的 Trae CN 账号并授权，由登录工具接收本机回调，再将授权结果转换为本项目的账号 JSON。不会解密客户端登录存储。仍需要本机已正常注册的真实 Aha 设备号，脚本自动识别唯一设备及对应客户端类型；普通 TRAE CN 对应 `req_source=1`，SOLO CN 对应 `req_source=2`。
+**1. 获取 Token**
 
-> 此方式采用社区第三方工具（固定源码版本 0.2.12），并非 Trae 官方签到 API；请先查看上游风险声明。OAuth 凭证格式、设备归属、刷新及云端签到兼容性尚未完成真实账号联调。遇到授权失败、缺少字段或设备验证，请停止并检查，不要绕过服务端限制。
-
-准备 Git、Node.js 22+（含 npm）及 Python 3.11+。命令会临时下载固定版本、安装依赖、执行 OAuth 登录并清理临时文件。仅在可信个人电脑上运行。
+安装并登录 TRAE CN；准备 Git、Node.js 22+、Python 3.11+。运行对应命令，选择 `1` 首次配置或 `2` 生成 JSON，随后在浏览器完成 OAuth 授权。
 
 <details>
-<summary><strong>🍎 macOS 获取命令（首次配置 / 生成 JSON）</strong></summary>
+<summary><strong>🍎 macOS 获取命令</strong></summary>
 
-打开终端，复制完整代码块，首次配置选择 1，后续新增或重新授权账号选择 2。
+打开终端，完整复制运行。
 
 ```bash
 (
@@ -1069,9 +1052,9 @@ TRAE_PY
 </details>
 
 <details>
-<summary><strong>🪟 Windows 获取命令（首次配置 / 生成 JSON）</strong></summary>
+<summary><strong>🪟 Windows 获取命令</strong></summary>
 
-打开 PowerShell，复制完整代码块，首次配置选择 1，后续新增或重新授权账号选择 2。
+打开 PowerShell，完整复制运行。
 
 ```powershell
 $ErrorActionPreference = "Stop"
@@ -1252,72 +1235,42 @@ if __name__ == "__main__":
 
 </details>
 
-输入 1 或 2 后会跳转浏览器授权，授权成功并唯一识别本机设备后直接输出对应凭证，无需再次输入。首次配置一个账号即可，后续通过 JSON 维护多账号。首次配置时复制最终一行凭证到私有仓库的 `TRAE_ACCOUNTS` Secret。不要将真实凭证发到公开仓库、Issue 或聊天中。
+**2. 配置 Secret**
 
-<details>
-<summary><strong>🔄 后续维护：生成 JSON 文件内容</strong></summary>
+`Settings → Secrets and variables → Actions → New repository secret`
 
-- **macOS：** 再次完整执行上面的 macOS 代码块，选择 2。
-- **Windows：** 再次完整执行上面的 Windows PowerShell 代码块，选择 2。
+- Name：`TRAE_ACCOUNTS`
+- Secret：选择 `1` 输出的 `UID:AT:RT:DeviceID:ReqSource`。
 
-生成的 JSON 包含 UID、AT、RT、DeviceID 和 ReqSource。已有账号续期状态存放在私有仓库的 `trae_refresh_tokens.json`，不要用初始 Secret 覆盖最新 RT。暂停 CI 后，把新增或重新授权的记录按 UID 合并到私有状态文件，再恢复运行。
+**3. 启动签到**
 
-原有 `local_auth.py` 仍保留用于已经明确导出的凭证 JSON 的离线导入；它不执行 OAuth 登录。
+`Settings → Actions → General → Workflow permissions`，选择 `Read and write permissions` 并保存。
 
-</details>
+`Actions → Trae CN Daily → Run workflow`，查看签到结果。
 
-<details>
-<summary><strong>🛠 常见授权问题</strong></summary>
+**后续维护：** 选择 `2` 生成 JSON，暂停工作流后按 UID 合并到 `trae_refresh_tokens.json`，再恢复运行。
 
-- 浏览器登录失败：确认使用 Trae CN 消费版对应账号，重新授权；没有完成回调时不会生成 JSON。
-- 找不到设备号或存在多个无法唯一识别的设备：先正常打开并登录 Trae 客户端，确认设备已注册；脚本不会生成或伪造设备号。
-- 凭证文件缺少 UID、AT 或 RT：停止配置，检查上游 OAuth 工具版本与授权结果，不要分享凭证文件。
-- 本机授权成功不代表云端一定能签到，首次请手动运行 Actions 验证。
-
-</details>
-
-##### 配置 GitHub Secret
-
-进入私有仓库：Settings → Secrets and variables → Actions → New repository secret。
-
-- Name：TRAE_ACCOUNTS
-- Secret：上方首次授权输出的 UID:AT:RT:DeviceID:ReqSource 完整一行。
-
-##### 启用并验证签到
-
-1. Settings → Actions → General → Workflow permissions，选择 Read and write permissions 并保存。
-2. Actions → Trae CN Daily → Run workflow，选择包含该工作流的运行分支，点击运行。
-3. 首次运行生成 trae_refresh_tokens.json。检查日志确认签到成功或今日已签到，再依赖定时运行。
-
-后续新增或重新授权账号时，按上方 JSON 维护说明更新私有状态文件。
+> 社区第三方 OAuth 工具，非官方签到 API，兼容性尚需实测；设备须真实注册，遇授权错误请停止检查。
 
 </details>
 
 <details>
 <summary>☁️ 华为云码道（点击展开）</summary>
 
-<details>
-<summary><strong>🔑 华为云访问密钥获取（首次配置）</strong></summary>
+**1. 获取 AK / SK**
 
-Windows 与 macOS 均使用同一官方网页流程，无需下载客户端或运行提取脚本。
+Windows 和 macOS 操作一致，无需命令。
 
 1. 打开 [华为云管理控制台](https://console.huaweicloud.com/)。
-2. 点击右上角账号 → 我的凭证 → 访问密钥。
-3. 点击新增访问密钥，完成身份验证。
-4. 下载 credentials.csv，找到 Access Key ID（AK）与 Secret Access Key（SK）。
+2. 账号 → 我的凭证 → 访问密钥 → 新增访问密钥。
+3. 下载 `credentials.csv`，取得 AK 和 SK。优先使用最小权限 IAM 用户。
 
-优先使用具有最小必要权限的 IAM 用户，而非主账号密钥。该 IAM 身份是否能领取个人码道福利需要首次运行验证。密钥只下载一次，切勿上传 CSV 或截图。
+**2. 配置 Secret**
 
-[官方获取 AK/SK 指引](https://support.huaweicloud.com/intl/zh-cn/devg-apisign/api-sign-provide-aksk.html)
+`Settings → Secrets and variables → Actions → New repository secret`
 
-</details>
-
-##### 配置 GitHub Secret
-
-进入私有仓库：Settings → Secrets and variables → Actions → New repository secret。
-
-- Name：CODEARTS_ACCOUNTS
-- Secret：以下 JSON 数组，将占位符换成自己的长期 AK/SK。
+- Name：`CODEARTS_ACCOUNTS`
+- Secret：将下方占位值替换为自己的 AK/SK（单账号保留一个对象）。
 
 ```json
 [
@@ -1326,13 +1279,11 @@ Windows 与 macOS 均使用同一官方网页流程，无需下载客户端或�
 ]
 ```
 
-单账号保留一个对象即可；不要将真实密钥写入仓库文件。
+**3. 启动签到**
 
-##### 启用并验证签到
+`Actions → CodeArts Daily → Run workflow`。若有 `status_only`，取消勾选后运行，查看日志和积分。
 
-Actions → CodeArts Daily → Run workflow，选择包含该工作流的运行分支。如果有 status_only 选项，取消勾选即可执行实际签到。查看日志和官网积分，确认成功后按计划运行。
-
-后续新增账号或更换访问密钥时，更新 CODEARTS_ACCOUNTS Secret 中的 JSON。
+**后续维护：** 新增账号或更换密钥时更新 `CODEARTS_ACCOUNTS`，不要提交真实密钥文件。
 
 </details>
 
