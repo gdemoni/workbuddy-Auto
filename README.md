@@ -1,7 +1,8 @@
 # 🌱 Daily-Auto
 
 > 把每天重复点击的工作交给 GitHub。  
-> 配置一次，一个仓库即可托管多个平台的每日自动签到、领取支持的奖励并记录积分变化，不需要服务器，也不用一直开着电脑。
+> 将签到任务部署在 **GitHub Actions 云端 CI（持续集成）** 环境中，只需配置一次账号凭证与定时工作流，即可由 GitHub 自动启动任务，实现一个仓库、多平台、多账号的每日自动签到、奖励领取与积分记录。  
+> 无需自建服务器、购买云主机，也无需保持电脑开机；在 GitHub Actions 免费额度内，即可实现 **零成本的云端自动签到**。
 
 ![Python](https://img.shields.io/badge/Python-3.11-blue) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-Automation-2088FF) ![License](https://img.shields.io/badge/License-MIT-green)
 
