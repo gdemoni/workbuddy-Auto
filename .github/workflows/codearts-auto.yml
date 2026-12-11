@@ -1,0 +1,42 @@
+name: CodeArts Daily
+
+on:
+  workflow_dispatch:
+    inputs:
+      status_only:
+        description: "仅查询签到状态，不领取积分"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "15 0 * * *"
+    - cron: "15 12 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codearts-daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Daily check-in
+        env:
+          CODEARTS_ACCOUNTS: ${{ secrets.CODEARTS_ACCOUNTS }}
+          CODEARTS_STATUS_ONLY: ${{ inputs.status_only }}
+        run: |
+          if [ -z "$CODEARTS_ACCOUNTS" ]; then
+            echo "No account configured; skipping."
+            exit 0
+          fi
+          python platforms/codearts/daily.py
