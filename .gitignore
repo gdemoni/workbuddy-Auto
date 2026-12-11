@@ -5,3 +5,7 @@ WORKBUDDY_ACCESS_TOKEN.txt
 wb_refresh_tokens.json
 
 credit-report.json
+
+qoder_refresh_tokens.json
+trae_refresh_tokens.json
+qoder_refresh_tokens.tmp
