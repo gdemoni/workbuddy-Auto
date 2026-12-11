@@ -1,0 +1,37 @@
+name: Qoder CN Daily
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "5 0 * * *"
+    - cron: "5 12 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: qoder-cn-daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Run daily task
+        env:
+          QODER_REFRESH_TOKEN: ${{ secrets.QODER_REFRESH_TOKEN }}
+          QODER_PRIVATE_REPO: ${{ github.event.repository.private }}
+        run: |
+          if [ -z "$QODER_REFRESH_TOKEN" ] && [ ! -s qoder_refresh_tokens.json ]; then
+            echo "No account configured; skipping."
+            exit 0
+          fi
+          python platforms/qoder-cn/qoder_daily.py

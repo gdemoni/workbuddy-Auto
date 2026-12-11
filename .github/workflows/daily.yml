@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   run:
+    if: github.event.repository.private == true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -29,7 +30,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r platforms/workbuddy/requirements.txt
 
       - name: Run daily task
         id: daily
@@ -42,19 +43,19 @@ jobs:
           else
             if [ -z "$DAILY_BOOTSTRAP_TOKEN" ]; then
               echo "Missing WORKBUDDY_REFRESH_TOKEN repository secret"
-              exit 1
+              exit 0
             fi
             export WORKBUDDY_REFRESH_TOKEN="$DAILY_BOOTSTRAP_TOKEN"
             echo "Initializing token state from repository secret"
           fi
-          python daily.py --credit-only --no-desktop
+          python platforms/workbuddy/daily.py --credit-only --no-desktop
 
       - name: Persist rotated token
         if: ${{ !cancelled() && github.event.repository.private == true && (steps.daily.outcome == 'success' || steps.daily.outcome == 'failure') }}
         run: |
           if [ ! -s wb_refresh_tokens.json ]; then
-            echo "Token state file was not created"
-            exit 1
+            echo "No token state to persist"
+            exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -63,5 +64,6 @@ jobs:
             echo "Token state is unchanged"
           else
             git commit -m "chore: update token state [skip ci]"
-            git push
+            git pull --rebase origin "$GITHUB_REF_NAME"
+            git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
           fi

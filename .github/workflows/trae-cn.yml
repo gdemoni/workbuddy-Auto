@@ -1,0 +1,31 @@
+name: Trae CN Daily
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "10 0 * * *"
+    - cron: "10 12 * * *"
+permissions:
+  contents: write
+concurrency:
+  group: trae-cn-daily-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  checkin:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Daily check-in
+        env:
+          TRAE_ACCOUNTS: ${{ secrets.TRAE_ACCOUNTS }}
+          TRAE_PRIVATE_REPO: "true"
+        run: |
+          if [ -z "$TRAE_ACCOUNTS" ] && [ ! -s trae_refresh_tokens.json ]; then
+            echo "No account configured; skipping."
+            exit 0
+          fi
+          python platforms/trae-cn/daily.py
