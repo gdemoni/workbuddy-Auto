@@ -728,7 +728,23 @@ JSON 输出示例：
 >
 > 找不到认证文件时，请先确认桌面端已登录。`KEY_MISMATCH` 表示客户端与凭据不匹配；`RUNTIME_UNAVAILABLE` 或 `DECRYPT_FAILED` 时需检查客户端路径、版本及格式支持。反馈错误时不要公开真实 Token。
 
-[查看独立分支完整教程](https://github.com/gdemoni/workbuddy-Auto/tree/clean-template)
+##### 配置 GitHub Secret
+
+进入私有仓库：Settings → Secrets and variables → Actions → New repository secret。
+
+- Name：WORKBUDDY_REFRESH_TOKEN
+- Secret：上方首次配置命令输出的完整一行（手机号:AT:RT）；多个账号每行一个。
+- 如需微信通知，可另建 PUSHPLUS_TOKEN（可选）。
+
+##### 启用并验证签到
+
+1. Settings → Actions → General → Workflow permissions，选择 Read and write permissions 并保存。
+2. Actions → Daily → Run workflow，选择包含该工作流的运行分支，点击运行。
+3. 查看日志中的签到、领奖及积分变化结果。确认成功后由定时工作流运行。
+
+##### 后续新增或更换账号
+
+运行上方对应系统的 JSON 命令，在私有仓库的 wb_refresh_tokens.json 中按手机号合并或替换对应记录，保留其他账号。暂停工作流再更新，完成后恢复运行并手动验证。
 
 </details>
 
@@ -857,7 +873,22 @@ if ($mode -eq "1") {
 
 > 如果提示找不到登录态，请先登录 Qoder CN 后重试。不要分享终端输出的 Token。
 
-[查看独立分支完整教程](https://github.com/gdemoni/workbuddy-Auto/tree/qoder-cn-auto)
+##### 配置 GitHub Secret
+
+进入私有仓库：Settings → Secrets and variables → Actions → New repository secret。
+
+- Name：QODER_REFRESH_TOKEN
+- Secret：上方命令选择 1 后输出的完整一行。
+
+##### 启用并验证签到
+
+1. Settings → Actions → General → Workflow permissions，选择 Read and write permissions 并保存。
+2. Actions → Qoder CN Daily → Run workflow，选择包含该工作流的运行分支，点击运行。
+3. 查看日志确认账号数量和领奖结果。首次运行会生成 qoder_refresh_tokens.json，后续按计划自动运行。
+
+##### 后续新增或更换账号
+
+登录目标账号，运行上方命令选择 2，生成 JSON。暂停工作流后按手机号合并到私有仓库的 qoder_refresh_tokens.json；更换已有账号时替换 access_token 和 refresh_token，删除旧 expires（如有），其余账号保持不变。保存后恢复工作流并手动验证。
 
 </details>
 
@@ -1245,7 +1276,20 @@ if __name__ == "__main__":
 
 </details>
 
-[查看独立分支完整教程](https://github.com/gdemoni/workbuddy-Auto/tree/trae-cn-auto)
+##### 配置 GitHub Secret
+
+进入私有仓库：Settings → Secrets and variables → Actions → New repository secret。
+
+- Name：TRAE_ACCOUNTS
+- Secret：上方首次授权输出的 UID:AT:RT:DeviceID:ReqSource 完整一行。
+
+##### 启用并验证签到
+
+1. Settings → Actions → General → Workflow permissions，选择 Read and write permissions 并保存。
+2. Actions → Trae CN Daily → Run workflow，选择包含该工作流的运行分支，点击运行。
+3. 首次运行生成 trae_refresh_tokens.json。检查日志确认签到成功或今日已签到，再依赖定时运行。
+
+后续新增或重新授权账号时，按上方 JSON 维护说明更新私有状态文件。
 
 </details>
 
@@ -1268,7 +1312,27 @@ Windows 与 macOS 均使用同一官方网页流程，无需下载客户端或�
 
 </details>
 
-[查看独立分支完整教程](https://github.com/gdemoni/workbuddy-Auto/tree/codearts-auto)
+##### 配置 GitHub Secret
+
+进入私有仓库：Settings → Secrets and variables → Actions → New repository secret。
+
+- Name：CODEARTS_ACCOUNTS
+- Secret：以下 JSON 数组，将占位符换成自己的长期 AK/SK。
+
+```json
+[
+  {"ak": "账号1的AK", "sk": "账号1的SK"},
+  {"ak": "账号2的AK", "sk": "账号2的SK"}
+]
+```
+
+单账号保留一个对象即可；不要将真实密钥写入仓库文件。
+
+##### 启用并验证签到
+
+Actions → CodeArts Daily → Run workflow，选择包含该工作流的运行分支。如果有 status_only 选项，取消勾选即可执行实际签到。查看日志和官网积分，确认成功后按计划运行。
+
+后续新增账号或更换访问密钥时，更新 CODEARTS_ACCOUNTS Secret 中的 JSON。
 
 </details>
 
