@@ -64,7 +64,7 @@ Use this template → Create a new repository
 
 命令只读取本机认证文件，不修改客户端登录状态、不发送网络请求；加密字段通过本机 WorkBuddy 客户端运行时处理。获取成功不代表凭证已经通过服务端验证。
 
-**首次配置：获取 `手机号:AT:RT`**
+### 首次配置：获取 `手机号:AT:RT`
 
 仅在首次配置 GitHub Secret 时使用：按系统选择下方一段命令，复制输出的完整一行 `手机号:AT:RT`，填入第 3 步的 `WORKBUDDY_REFRESH_TOKEN`（不要省略手机号或分隔符）。
 
@@ -383,7 +383,18 @@ process.stdin.on('end', () => {
 
 </details>
 
-**后续维护：生成 JSON 文件内容**
+单账号 JSON 格式示例（首次运行后的账号文件结构；不是 Secret 输入格式）：
+
+```json
+{
+  "你的手机号": {
+    "refresh_token": "你的 RT",
+    "access_token": "你的 AT"
+  }
+}
+```
+
+### 后续配置：添加多个账号或更新 Token
 
 首次运行后，后续添加多个账号或更新 Token，只需编辑自己私有仓库根目录的 `wb_refresh_tokens.json`，不必重新配置 Secret。
 
@@ -391,7 +402,7 @@ process.stdin.on('end', () => {
 2. 按系统运行下方维护命令，复制输出的 JSON。
 3. 暂停工作流，将新账号按手机号合并到 `wb_refresh_tokens.json`；更新已有账号时只替换对应记录，保留其他账号。保存后恢复运行。
 
-**不要将维护用的 JSON 填入首次配置的 Secret。**
+不要将维护用的 JSON 填入首次配置的 Secret。
 
 <details>
 <summary><strong>🍎 macOS 生成 JSON 命令（后续维护）</strong></summary>
@@ -721,7 +732,7 @@ process.stdin.on('end', () => {
 
 </details>
 
-**多账号 JSON 格式示例**
+多账号 JSON 格式示例：
 
 ```json
 {
