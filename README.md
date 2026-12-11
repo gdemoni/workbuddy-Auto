@@ -875,19 +875,6 @@ if ($mode -eq "1") {
 
 </details>
 
-**2. 配置 Secret**
-
-`Settings → Secrets and variables → Actions → New repository secret`
-
-- Name：`QODER_REFRESH_TOKEN`
-- Secret：选择 `1` 输出的完整一行。
-
-**3. 启动签到**
-
-`Settings → Actions → General → Workflow permissions`，选择 `Read and write permissions` 并保存。
-
-`Actions → Qoder CN Daily → Run workflow`，查看签到结果。
-
 **后续维护：** 选择 `2` 生成 JSON，暂停工作流后按手机号合并到 `qoder_refresh_tokens.json`；更新账号时删除旧 `expires`（如有），再恢复运行。
 
 </details>
@@ -1253,19 +1240,6 @@ if __name__ == "__main__":
 
 </details>
 
-**2. 配置 Secret**
-
-`Settings → Secrets and variables → Actions → New repository secret`
-
-- Name：`TRAE_ACCOUNTS`
-- Secret：选择 `1` 输出的 `UID:AT:RT:DeviceID:ReqSource`。
-
-**3. 启动签到**
-
-`Settings → Actions → General → Workflow permissions`，选择 `Read and write permissions` 并保存。
-
-`Actions → Trae CN Daily → Run workflow`，查看签到结果。
-
 **后续维护：** 选择 `2` 生成 JSON，暂停工作流后按 UID 合并到 `trae_refresh_tokens.json`，再恢复运行。
 
 > 社区第三方 OAuth 工具，非官方签到 API，兼容性尚需实测；设备须真实注册，遇授权错误请停止检查。
@@ -1283,12 +1257,7 @@ Windows 和 macOS 均通过华为云官方控制台创建长期访问密钥（AK
 2. 账号 → 我的凭证 → 访问密钥 → 新增访问密钥。
 3. 下载 `credentials.csv`，取得 AK 和 SK。优先使用最小权限 IAM 用户。
 
-**2. 配置 Secret**
-
-`Settings → Secrets and variables → Actions → New repository secret`
-
-- Name：`CODEARTS_ACCOUNTS`
-- Secret：将下方占位值替换为自己的 AK/SK（单账号保留一个对象）。
+JSON 格式示例（单账号保留一个对象）：
 
 ```json
 [
@@ -1296,10 +1265,6 @@ Windows 和 macOS 均通过华为云官方控制台创建长期访问密钥（AK
   {"ak": "账号2的AK", "sk": "账号2的SK"}
 ]
 ```
-
-**3. 启动签到**
-
-`Actions → CodeArts Daily → Run workflow`。若有 `status_only`，取消勾选后运行，查看日志和积分。
 
 **后续维护：** 新增账号或更换密钥时更新 `CODEARTS_ACCOUNTS`，不要提交真实密钥文件。
 
