@@ -1,28 +1,35 @@
-<div align="center">
+# 🌱 Daily-Auto
 
-# 🌐 Daily-Auto
+> 把每天重复点击的工作交给 GitHub。  
+> 配置一次，一个仓库即可托管多个平台的每日自动签到、领取支持的奖励并记录积分变化，不需要服务器，也不用一直开着电脑。
 
-**多平台云端自动签到与奖励领取工具**
+![Python](https://img.shields.io/badge/Python-3.11-blue) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-Automation-2088FF) ![License](https://img.shields.io/badge/License-MIT-green)
 
-配置一次，云端运行。无需自建服务器，无需保持电脑开机。
+## ✨ 它能做什么
 
-![Python](https://img.shields.io/badge/Python-3.11-blue) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-Automation-2088FF) ![License](https://img.shields.io/badge/License-MIT-green) ![Platforms](https://img.shields.io/badge/Platforms-4-brightgreen)
+| 功能 | 说明 |
+| --- | --- |
+| 🌐 多平台签到 | 一个 GitHub 仓库，统一管理多个平台的每日自动签到 |
+| 👥 多账号管理 | 每个平台可独立配置多个已授权账号 |
+| ⏰ 云端定时运行 | 通过 GitHub Actions 自动执行，无需保持电脑开机 |
+| 🎁 奖励领取 | 自动领取平台支持的签到积分与活动奖励 |
+| 🔄 凭证维护 | 按平台授权规则自动续期，失效时提示重新配置 |
+| 📊 运行记录 | 记录签到状态、领取结果及失败原因 |
 
-[支持平台](#支持平台) · [快速部署](#快速部署) · [配置教程](#配置教程) · [执行原理](#执行原理) · [欢迎贡献](#欢迎贡献)
+## 支持的应用
 
-</div>
+| 应用 | 状态 | 支持功能 | 免费额度与签到规则 |
+| --- | :---: | --- | --- |
+| [WorkBuddy](https://github.com/gdemoni/workbuddy-Auto/tree/clean-template) | ✅ 已支持 | 每日签到、支持的成长奖励领取、积分统计、多账号 | 体验版每月基础 500 积分；签到及成长活动奖励另计，数额以客户端为准。[额度说明](https://www.workbuddy.cn/pricing/) |
+| [Qoder CN](https://github.com/gdemoni/workbuddy-Auto/tree/qoder-cn-auto) | ✅ 已支持 | 每日领取 100 Credits、多账号、凭证续期 | 每轮 100 通用 Credits，每天北京时间 10:00 刷新，奖励有效期 30 天。2026 年 11 月 19 日起免费体验版不再参与，符合资格的试用、付费或会员卡用户可领取。[活动规则](https://docs.qoder.cn/zh/events/100credits) |
+| [TRAE CN](https://github.com/gdemoni/workbuddy-Auto/tree/trae-cn-auto) | ✅ 已支持 | 每日签到、多账号、凭证续期 | 据官方社区支持说明，免费用户每日 100 积分，付费用户 200 积分，有效期 31 个自然日；以客户端为准。[规则说明](https://forum.trae.cn/t/topic/610867) |
+| [华为云码道](https://github.com/gdemoni/workbuddy-Auto/tree/codearts-auto) | ✅ 已支持 | 每日积分签到、多账号、长期 AK/SK 鉴权 | 体验/轻享版每日 50 积分，畅享/优享版 100 积分，尊享版 150 积分；当日有效，当前活动至 2026 年 12 月 31 日。[活动规则](https://support.huaweicloud.com/offers-codeartsagent/codeartsagent_offers_0004.html) |
 
-> [!NOTE]
-> 本分支为 Daily-Auto 多平台整合模板，当前已创建统一导航首页；其他平台代码尚待通过 PR 合并。现阶段请按独立分支教程部署对应平台，不要将真实凭证提交到公开仓库。
+> 规则更新于 2026-12-11，奖励与参与资格以对应平台最新活动为准。点击应用名称查看独立分支及配置教程。
 
-## 支持平台
+## 💡 欢迎推荐更多应用
 
-| 平台 | 支持功能 | 鉴权方式 | 独立部署 |
-| --- | --- | --- | --- |
-| 🌱 WorkBuddy | 每日签到、成长任务、奖励领取 | AT / RT | [配置教程](https://github.com/gdemoni/workbuddy-Auto/tree/clean-template) |
-| 🟠 Qoder CN | 每日领取 100 Credits | AT / RT | [配置教程](https://github.com/gdemoni/workbuddy-Auto/tree/qoder-cn-auto) |
-| 🔵 TRAE CN | 每日签到、Token 续期 | AT / RT / Device ID | [配置教程](https://github.com/gdemoni/workbuddy-Auto/tree/trae-cn-auto) |
-| ☁️ 华为云码道 | 每日积分签到 | 长期 AK / SK | [配置教程](https://github.com/gdemoni/workbuddy-Auto/tree/codearts-auto) |
+如果你希望 Daily-Auto 支持其他平台的每日签到、积分领取或奖励活动，欢迎提交 [功能需求 Issue](https://github.com/gdemoni/workbuddy-Auto/issues/new/choose)，提供平台名称、官方链接、签到入口及活动规则。也欢迎通过 Pull Request 贡献新的平台适配，一起丰富 Daily-Auto 的应用生态。
 
 ## 快速部署
 
@@ -67,7 +74,7 @@
 
 ## 运行计划
 
-建议整合版采用以下北京时间计划；当前 main 尚未合并其他平台的工作流，实际运行以独立分支 YAML 为准。
+以下为建议的北京时间运行计划，实际触发以各平台工作流配置为准。
 
 | 平台 | 建议运行时间 |
 | --- | --- |
@@ -100,7 +107,7 @@ WorkBuddy、Qoder CN、TRAE CN 按各自授权规则维护凭证；码道使用�
 
 ## 项目结构
 
-下面是拟合并的目标结构，待后续 PR 实现：
+平台目录按以下约定组织：
 
 ```text
 Daily-Auto/
