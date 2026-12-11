@@ -385,7 +385,13 @@ process.stdin.on('end', () => {
 
 **后续维护：生成 JSON 文件内容**
 
-仅在新增或更新账号时使用：登录目标账号，按系统运行下方命令，输出完整 JSON。暂停工作流，按手机号将记录合并至私有仓库的 `wb_refresh_tokens.json`，保留其他账号，再恢复运行。**不要将 JSON 填入首次配置的 Secret。**
+首次运行后，后续添加多个账号或更新 Token，只需编辑自己私有仓库根目录的 `wb_refresh_tokens.json`，不必重新配置 Secret。
+
+1. 在本机登录需要添加或更新的 WorkBuddy 账号。
+2. 按系统运行下方维护命令，复制输出的 JSON。
+3. 暂停工作流，将新账号按手机号合并到 `wb_refresh_tokens.json`；更新已有账号时只替换对应记录，保留其他账号。保存后恢复运行。
+
+**不要将维护用的 JSON 填入首次配置的 Secret。**
 
 <details>
 <summary><strong>🍎 macOS 生成 JSON 命令（后续维护）</strong></summary>
@@ -715,37 +721,26 @@ process.stdin.on('end', () => {
 
 </details>
 
-<details>
-<summary><strong>JSON 格式示例</strong></summary>
-
-仅为示例，请勿公开实际凭证。
+**多账号 JSON 格式示例**
 
 ```json
 {
-  "你的手机号": {
-    "refresh_token": "你的 RT",
-    "access_token": "你的 AT"
+  "手机号1": {
+    "refresh_token": "账号1的RT",
+    "access_token": "账号1的AT"
+  },
+  "手机号2": {
+    "refresh_token": "账号2的RT",
+    "access_token": "账号2的AT"
   }
 }
 ```
 
-</details>
+每个手机号对应一个账号，账号之间使用英文逗号分隔。仅为示例，请勿公开实际凭证。
 
 > 获取失败时，先确认客户端已登录；如遇解密或运行时错误，检查版本兼容性。
 
 
-**2. 配置 Secret**
-
-`Settings → Secrets and variables → Actions → New repository secret`
-
-- Name：`WORKBUDDY_REFRESH_TOKEN`
-- Secret：首次配置输出的 `手机号:AT:RT`（多账号每行一个）。
-
-**3. 启动签到**
-
-`Settings → Actions → General → Workflow permissions`，选择 `Read and write permissions` 并保存。
-
-`Actions → Daily → Run workflow`，查看签到结果。
 </details>
 
 <details>
