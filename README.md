@@ -53,6 +53,8 @@ Use this template → Create a new repository
 
 ### 2. 获取 Token（配置教程）
 
+> 💡 **快捷配置：** 如果觉得下方手动配置命令较繁琐，可以直接下载 [Daily-Auto CLI（Release）](https://github.com/gdemoni/Daily-Auto/releases/tag/v0.1.0-beta.1)，macOS 双击 `Daily-Auto.command`，Windows 双击 `Daily-Auto.cmd`，选择对应平台及输出用途，按提示完成本机配置或授权，即可获取对应的 Token 或 JSON 配置。部分平台仍需相应运行时，macOS 首次运行可能需要确认文件权限。
+
 展开所需平台，按步骤操作即可。真实凭证仅放入自己的私有运行仓库，不要公开。
 
 <details>
