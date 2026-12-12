@@ -21,13 +21,13 @@
 
 | 平台 | 状态 | 支持功能 | 免费额度与活动福利 |
 | --- | :---: | --- | --- |
-| [WorkBuddy](https://github.com/gdemoni/workbuddy-Auto/tree/clean-template) | ✅ 已支持 | 每日自动签到、成长中心任务自动完成（旅行、盲盒、任务领奖）、奖励领取、积分统计、多账号 | 体验版每月基础 **500 积分**，另有每日签到奖励及成长中心任务奖励；具体数额以客户端为准。[额度说明](https://www.workbuddy.cn/pricing/) |
-| [Qoder CN](https://github.com/gdemoni/workbuddy-Auto/tree/qoder-cn-auto) | ✅ 已支持 | 每日自动签到领取 **100 Credits**、多账号、凭证续期 | 每日 **100 通用积分（Credits）**，北京时间 10:00 刷新，奖励有效期 30 天。2026 年 11 月 19 日起免费体验版不再参与，符合资格的试用、付费或会员卡用户可领取。[活动规则](https://docs.qoder.cn/zh/events/100credits)<br>🎁 额外活动福利：**10 元超市卡、18 元外卖免费券**，按活动要求完成累计 3 天与 Qoder 对话、创建自动化任务等即可参与领取（需手动完成，暂未纳入自动化；以活动页面为准）。 |
-| [TRAE CN](https://github.com/gdemoni/workbuddy-Auto/tree/trae-cn-auto) | ✅ 已支持 | 每日自动签到、多账号、凭证续期 | 据官方社区支持说明，免费用户每日 **100 积分**，付费用户 200 积分，有效期 31 个自然日；以客户端为准。[规则说明](https://forum.trae.cn/t/topic/610867) |
-| [华为云码道](https://github.com/gdemoni/workbuddy-Auto/tree/codearts-auto) | ✅ 已支持 | 每日自动签到领取积分、多账号、长期 AK/SK 鉴权 | 体验/轻享版每日 **50 积分**，畅享/优享版 100 积分，尊享版 150 积分；当日有效，当前活动至 2026 年 12 月 31 日。[活动规则](https://support.huaweicloud.com/offers-codeartsagent/codeartsagent_offers_0004.html) |
+| WorkBuddy | ✅ 已支持 | 每日自动签到、成长中心任务自动完成（旅行、盲盒、任务领奖）、奖励领取、积分统计、多账号 | 体验版每月基础 **500 积分**，另有每日签到奖励及成长中心任务奖励；具体数额以客户端为准。[额度说明](https://www.workbuddy.cn/pricing/) |
+| Qoder CN | ✅ 已支持 | 每日自动签到领取 **100 Credits**、多账号、凭证续期 | 每日 **100 通用积分（Credits）**，北京时间 10:00 刷新，奖励有效期 30 天。2026 年 11 月 19 日起免费体验版不再参与，符合资格的试用、付费或会员卡用户可领取。[活动规则](https://docs.qoder.cn/zh/events/100credits)<br>🎁 额外活动福利：**10 元超市卡、18 元外卖免费券**，按活动要求完成累计 3 天与 Qoder 对话、创建自动化任务等即可参与领取（需手动完成，暂未纳入自动化；以活动页面为准）。 |
+| TRAE CN | ✅ 已支持 | 每日自动签到、多账号、凭证续期 | 据官方社区支持说明，免费用户每日 **100 积分**，付费用户 200 积分，有效期 31 个自然日；以客户端为准。[规则说明](https://forum.trae.cn/t/topic/610867) |
+| 华为云码道 | ✅ 已支持 | 每日自动签到领取积分、多账号、长期 AK/SK 鉴权 | 体验/轻享版每日 **50 积分**，畅享/优享版 100 积分，尊享版 150 积分；当日有效，当前活动至 2026 年 12 月 31 日。[活动规则](https://support.huaweicloud.com/offers-codeartsagent/codeartsagent_offers_0004.html) |
 |  |  |  |  |
 
-> 规则更新于 2026-12-11，奖励与参与资格以对应平台最新活动为准。点击应用名称查看独立分支及配置教程。
+> 规则更新于 2026-12-11，奖励与参与资格以对应平台最新活动为准。各平台配置教程见下方「快速部署」。
 
 ## 💡 欢迎推荐更多应用
 
@@ -48,7 +48,7 @@ Use this template → Create a new repository
 
 - 仓库名称可自行填写。
 - 可见性选择 **Private（私有）**。
-- 确认所需平台代码和工作流已包含在自己的运行仓库中；独立平台尚未合并时，请按对应分支教程部署。
+- 确认所需平台代码和工作流已包含在自己的运行仓库中。
 - 点击 `Create repository` 完成创建。
 
 ### 2. 获取 Token（配置教程）
