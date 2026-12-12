@@ -1371,6 +1371,12 @@ Daily-Auto/
 - 提交 PR 时说明问题、改动、验证结果，并关联对应 Issue。
 - 不提交真实账号凭证、Token、AK/SK 或私有账号状态。
 
+社区规范：
+
+- [贡献指南](CONTRIBUTING.md)
+- [社区行为守则](CODE_OF_CONDUCT.md)
+- [安全策略](SECURITY.md)
+
 ## Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=gdemoni/workbuddy-Auto&type=Date)](https://star-history.com/#gdemoni/workbuddy-Auto&Date)
